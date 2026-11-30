@@ -7,8 +7,43 @@ import type { MprSessionDTO, MprSessionListItemDTO } from '@toit/contracts';
 import type { Pool } from 'pg';
 import type { MprBucketRow, MprSessionQuery, MprSessionStore } from '../types.js';
 
-/** Same 200-most-recent-runs window the day views always pooled over. */
+/** Same 200-most-recent-runs window the day views always pooled over. Only
+ * `settledKeys` below still needs this unpruned — a row settled long ago must
+ * still suppress a stale duplicate today, so that lookup deliberately stays
+ * all-time. Everything else uses `runsForDates()`, which is what keeps a
+ * day view's cost proportional to the dates actually asked for rather than
+ * to how much MPR history has ever accumulated — the un-pruned version was
+ * decoding 480k+ JSON elements across every stored run on every single
+ * request, which is what timed out the admin day view on 2026-11-30. */
 const RECENT_RUNS = `(SELECT id, created_at, data FROM recon.mpr_sessions ORDER BY created_at DESC LIMIT 200) ms`;
+
+/** Same window as `RECENT_RUNS`, but pruned to runs whose own `businessDates`
+ * (the POS days that run actually processed) overlap the requested dates —
+ * widened by `BANK_DATE_DRIFT_DAYS` either side. The widening matters only
+ * for bank-side rows (ambiguous/unexpected/amexResults-as-unexpected, see
+ * `buildDaySession`): those are dated by their own bank transaction date, not
+ * `_businessDate`, which can land a few days off the POS business dates a run
+ * processed (a sale near midnight rolling into the next calendar day — see
+ * `buildDaySession`'s own comment). Checked against every run stored so far:
+ * max observed drift was 3 days; 5 gives a comfortable margin. */
+const BANK_DATE_DRIFT_DAYS = 5;
+
+function addDays(iso: string, n: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+function widenDates(dates: string[]): string[] {
+  const out = new Set<string>();
+  for (const d of dates) for (let n = -BANK_DATE_DRIFT_DAYS; n <= BANK_DATE_DRIFT_DAYS; n++) out.add(addDays(d, n));
+  return [...out];
+}
+
+/** `paramIndex` is the `$N` position the caller's own query gives the widened-dates array — Postgres can't infer a placeholder's type unless every `$N` it hands in actually appears in the query text. */
+const runsForDates = (paramIndex: number) => `(
+  SELECT id, created_at, data FROM recon.mpr_sessions
+  WHERE data->'meta'->'businessDates' ?| $${paramIndex}::text[]
+  ORDER BY created_at DESC LIMIT 200
+) ms`;
 
 function toListItem(s: MprSessionDTO): MprSessionListItemDTO {
   return {
@@ -78,25 +113,28 @@ export function createPostgresMprSessionStore(pool: Pool): MprSessionStore {
     },
 
     async listDayRows(dates, bankSide) {
+      const widened = widenDates(dates);
       const runs = await pool.query<{ id: string; meta: MprSessionDTO['meta'] }>(
-        `SELECT id, data->'meta' AS meta FROM recon.mpr_sessions ORDER BY created_at DESC LIMIT 200`,
+        `SELECT id, data->'meta' AS meta FROM recon.mpr_sessions WHERE data->'meta'->'businessDates' ?| $1::text[] ORDER BY created_at DESC LIMIT 200`,
+        [widened],
       );
       const rows = await pool.query<MprBucketRow>(
         `SELECT ms.id AS "runId", b.bucket, r AS row
-         FROM ${RECENT_RUNS}
+         FROM ${runsForDates(2)}
          CROSS JOIN unnest(ARRAY['settled','amountMismatch','pending','amexResults','upiResults']) AS b(bucket)
          CROSS JOIN LATERAL jsonb_array_elements(ms.data->'result'->b.bucket) AS r
          WHERE r->>'_businessDate' = ANY($1)`,
-        [dates],
+        [dates, widened],
       );
       if (!bankSide) return { runs: runs.rows, rows: rows.rows, bankRows: [], settledKeys: new Set() };
 
       const bankRows = await pool.query<MprBucketRow>(
         `SELECT ms.id AS "runId", b.bucket, r AS row
-         FROM ${RECENT_RUNS}
+         FROM ${runsForDates(1)}
          CROSS JOIN unnest(ARRAY['ambiguous','unexpected','amexResults']) AS b(bucket)
          CROSS JOIN LATERAL jsonb_array_elements(ms.data->'result'->b.bucket) AS r
          WHERE b.bucket <> 'amexResults' OR r->>'_match' = 'unexpected'`,
+        [widened],
       );
       const settled = await pool.query<{ k: string }>(
         `SELECT DISTINCT k FROM (
