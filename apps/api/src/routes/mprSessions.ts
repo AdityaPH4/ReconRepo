@@ -19,7 +19,6 @@ import type {
   GmMprDaySummaryDTO,
   GmMprStatusDTO,
   MprOpenBucket,
-  MprOpenRowDTO,
   MprDayCountersDTO,
   MprRangeCountersDTO,
   MprRowClosureDTO,
@@ -28,7 +27,7 @@ import type {
   MprSnapshotCountsDTO,
 } from '@toit/contracts';
 import { todayIsoIST } from '@toit/recon-core';
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import multer from 'multer';
 import { config } from '../config.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -46,6 +45,15 @@ const OPEN_BUCKETS: readonly MprOpenBucket[] = [
   'amexResults',
   'upiResults',
 ] as const;
+
+// Lambda refuses a reply over 6 MB, measured after the body is escaped into Lambda's own JSON.
+const LAMBDA_REPLY_BYTES = 6 * 1024 * 1024;
+
+// shortcut: a run too big to send back gets just the changed row (the day views ignore this reply and reload); goes away with the per-transaction table.
+function replyWithRowChange(res: Response, session: MprSessionDTO, bucket: MprOpenBucket, row: MprRowClosureDTO): void {
+  const fits = Buffer.byteLength(JSON.stringify(JSON.stringify(session))) + 8192 <= LAMBDA_REPLY_BYTES;
+  res.json(fits ? session : { sessionId: session.meta.id, bucket, row });
+}
 
 // MPR reconciliation is a bulk operation by nature — a single run commonly
 // spans many days' worth of JSON snapshots and bank MPR files at once (the
@@ -135,23 +143,9 @@ mprSessionsRouter.get('/open-count', requireAdmin, async (req, res, next) => {
 });
 
 // Registered before GET /:id — otherwise Express would match "open-rows" as an :id param.
-mprSessionsRouter.get('/open-rows', requireAdmin, async (req, res, next) => {
-  try {
-    const sessions = await getMprSessionStore().listFull({ limit: 50 });
-    const openRows: MprOpenRowDTO[] = [];
-    for (const session of sessions) {
-      for (const bucket of OPEN_BUCKETS) {
-        for (const row of session.result[bucket]) {
-          if (row.status === 'open') {
-            openRows.push({ sessionId: session.meta.id, sessionCreatedAt: session.meta.createdAt, bucket, row });
-          }
-        }
-      }
-    }
-    res.json(openRows);
-  } catch (err) {
-    next(err);
-  }
+// shortcut: switched off — it downloaded every stored run in full (375 MB, each open item ~100 times over) and always timed out, slowing the shared database for every other page; it comes back once open items are read from the per-transaction table.
+mprSessionsRouter.get('/open-rows', requireAdmin, (_req, res) => {
+  res.status(503).json({ error: 'Open MPR Items is temporarily unavailable while it is being rebuilt. Use the MPR day view to find and resolve items.' });
 });
 
 /** Last 15 calendar dates (IST), most recent first — IST has no DST, so a flat 24h subtraction always lands on the right civil day. */
@@ -351,12 +345,10 @@ mprSessionsRouter.post('/:id/rows/:rowId/close', requireAdmin, async (req, res, 
       res.status(404).json({ error: 'MPR session not found' });
       return;
     }
-    let found = false;
     let resolved: { bucket: MprOpenBucket; row: MprRowClosureDTO } | null = null;
     for (const bucket of OPEN_BUCKETS) {
       const idx = session.result[bucket].findIndex((r) => r.id === req.params.rowId);
       if (idx === -1) continue;
-      found = true;
       const row = session.result[bucket][idx]!;
       if (row.status === 'closed') {
         res.status(409).json({ error: 'This item is already resolved.' });
@@ -378,13 +370,13 @@ mprSessionsRouter.post('/:id/rows/:rowId/close', requireAdmin, async (req, res, 
       resolved = { bucket, row: closed };
       break;
     }
-    if (!found) {
+    if (!resolved) {
       res.status(404).json({ error: 'MPR row not found' });
       return;
     }
     const updated = await getMprSessionStore().update(session.meta.id, session);
-    if (resolved) await recordResolvedRow(updated, resolved.bucket, resolved.row as never);
-    res.json(updated);
+    await recordResolvedRow(updated, resolved.bucket, resolved.row as never);
+    replyWithRowChange(res, updated, resolved.bucket, resolved.row);
   } catch (err) {
     next(err);
   }
@@ -408,11 +400,10 @@ mprSessionsRouter.post('/:id/rows/:rowId/comments', async (req, res, next) => {
       res.status(400).json({ error: 'Comment text is required.' });
       return;
     }
-    let found = false;
+    let commented: { bucket: MprOpenBucket; row: MprRowClosureDTO } | null = null;
     for (const bucket of OPEN_BUCKETS) {
       const idx = session.result[bucket].findIndex((r) => r.id === req.params.rowId);
       if (idx === -1) continue;
-      found = true;
       const row = session.result[bucket][idx]!;
       const comment: MprRowCommentDTO = {
         id: randomUUID(),
@@ -420,18 +411,17 @@ mprSessionsRouter.post('/:id/rows/:rowId/comments', async (req, res, next) => {
         createdAt: new Date().toISOString(),
         createdBy: req.user.email,
       };
-      (session.result[bucket] as (typeof row)[])[idx] = {
-        ...row,
-        comments: [...(row.comments ?? []), comment],
-      };
+      const withComment = { ...row, comments: [...(row.comments ?? []), comment] };
+      (session.result[bucket] as (typeof row)[])[idx] = withComment;
+      commented = { bucket, row: withComment };
       break;
     }
-    if (!found) {
+    if (!commented) {
       res.status(404).json({ error: 'MPR row not found' });
       return;
     }
     const updated = await getMprSessionStore().update(session.meta.id, session);
-    res.json(updated);
+    replyWithRowChange(res, updated, commented.bucket, commented.row);
   } catch (err) {
     next(err);
   }
