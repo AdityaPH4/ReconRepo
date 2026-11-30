@@ -46,8 +46,8 @@ export interface CivilDate {
 }
 
 /**
- * The business-date window: 08:00 IST on the business date through
- * 07:00 IST the following morning. Legacy: `buildWin`.
+ * The business-date window: 05:00 IST on the business date through
+ * 04:59:59 IST the following morning. Legacy: `buildWin`.
  */
 export interface BusinessWindow {
   start: Date;

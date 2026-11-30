@@ -6,8 +6,8 @@
  * The legacy code ran in a browser on an IST machine, so every
  * `new Date(y, m, d, h, ...)` was implicitly Asia/Kolkata. Running the same
  * expression in a Node process (usually UTC) shifts every timestamp — and
- * therefore the 08:00→07:00 business window — by 5h30m, silently including or
- * excluding real transactions at the window edges.
+ * therefore the business window's 04:30 cutover — by 5h30m, silently
+ * including or excluding real transactions at the window edges.
  *
  * So all wall-clock construction goes through `istDate()` and all formatting
  * pins `timeZone: 'Asia/Kolkata'`. The observable behaviour matches the legacy
@@ -144,17 +144,20 @@ export function parseHDFCTime12h(
 }
 
 /**
- * The business-date window: 08:00 IST on the business date through
- * 07:00 IST the next morning.
+ * The business-date window: 05:00 IST on the business date through
+ * 04:59:59 IST the next morning.
  *
- * The end is 07:00 rather than 02:00 because on special occasions (e.g. late
- * football screenings) outlets can trade until around 06:00, and those
- * transactions belong to the previous business date.
+ * A single 05:00 cutover, rather than the old 08:00-start/07:00-end split —
+ * that split left every transaction between 07:00 and 08:00 matching no
+ * business date at all. One cutover point removes that gap and covers more
+ * of the early morning (on special occasions, e.g. late football screenings,
+ * outlets can trade until around 06:00, and those transactions belong to the
+ * previous business date).
  */
 export function buildWin(bd: CivilDate): BusinessWindow {
   return {
-    start: istDate(bd.y, bd.m, bd.d, 8, 0, 0),
-    end: istDate(bd.y, bd.m, bd.d + 1, 7, 0, 0),
+    start: istDate(bd.y, bd.m, bd.d, 5, 0, 0),
+    end: istDate(bd.y, bd.m, bd.d + 1, 4, 59, 59),
   };
 }
 

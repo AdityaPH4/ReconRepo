@@ -226,10 +226,10 @@ describe('routePayName()', () => {
 });
 
 describe('business window', () => {
-  it('runs 08:00 IST to 07:00 IST the next morning', () => {
+  it('runs 05:00 IST to 04:59:59 IST the next morning', () => {
     const w = buildWin({ y: 2026, m: 7, d: 1 });
-    assert.equal(w.start.toISOString(), '2026-08-01T02:30:00.000Z'); // 08:00 IST
-    assert.equal(w.end.toISOString(), '2026-08-02T01:30:00.000Z'); // 07:00 IST next day
+    assert.equal(w.start.toISOString(), '2026-07-31T23:30:00.000Z'); // 05:00 IST
+    assert.equal(w.end.toISOString(), '2026-08-01T23:29:59.000Z'); // 04:59:59 IST next day
   });
 
   it('is independent of the host timezone', () => {
