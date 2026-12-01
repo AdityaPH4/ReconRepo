@@ -84,7 +84,11 @@ jobs:
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high || echo "::warning title=Dependency audit::Libraries with known security holes; see this step's log."
       - name: Lint
-        run: npx eslint . || echo "::warning title=Lint::ESLint found problems; see this step's log."
+        run: |
+          # setup-node turns ESLint output into red error markers; this check is warning-only, so one yellow note instead.
+          echo "::remove-matcher owner=eslint-stylish::"
+          echo "::remove-matcher owner=eslint-compact::"
+          npx eslint . || echo "::warning title=Lint::ESLint found problems; see this step's log."
 
   codeql:
     name: CodeQL (warning only, results in the Security tab)
@@ -176,6 +180,7 @@ jobs:
         continue-on-error: true
         run: |
           id="imageTag=main-${GITHUB_SHA::7}"
+          aws ecr start-image-scan --repository-name "$ECR_REPO" --image-id "$id" > /dev/null || true # basic scan: free, needs no registry setting
           aws ecr wait image-scan-complete --repository-name "$ECR_REPO" --image-id "$id"
           counts=$(aws ecr describe-image-scan-findings --repository-name "$ECR_REPO" --image-id "$id" --query imageScanFindings.findingSeverityCounts --output json)
           echo "Findings by severity: $counts"
