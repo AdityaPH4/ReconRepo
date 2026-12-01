@@ -1,9 +1,8 @@
 # CI/CD for the recon app.
 #
-# Every push, on any branch, runs the checks. Deploying is a button:
-#   GitHub → Actions → Pipeline → Run workflow → Branch: main → Run workflow
-# The deploy job starts only after the blocking checks pass for that same commit. It then ships one
-# image to all four Lambdas and builds the website (Amplify) from the same commit, so the two can't drift.
+# Every push, on any branch, runs the checks. A push to main also deploys, once the blocking checks pass
+# for that same commit: one image to all four Lambdas, then the website (Amplify) from the same commit,
+# so the two can't drift. To redeploy main without a new commit: Actions → Pipeline → Run workflow → main.
 #
 # Blocking (a failure stops the deploy):
 #   build · type check · tests · Lambda image build · secret scan · smoke test (after deploy; rolls back)
@@ -107,7 +106,7 @@ jobs:
   deploy:
     name: Deploy (4 Lambdas + website)
     needs: [checks, image, secrets]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' # every push to main, plus the Run workflow button
     runs-on: ubuntu-latest
     concurrency: deploy # a second deploy waits for the first to finish
     permissions:
