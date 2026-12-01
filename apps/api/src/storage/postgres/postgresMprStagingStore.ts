@@ -3,11 +3,12 @@
  * and `memoryMprStagingStore.ts` for the same behaviour in-process.
  */
 
-import type { MprRow } from '@toit/mpr-core';
 import type { Pool } from 'pg';
 import type { MprStagingStore, StagedBank, StagedRow } from '../types.js';
 
-const TABLE: Record<StagedBank, string> = { kotak: 'recon.mpr_stage_kotak', hdfc_upi: 'recon.mpr_stage_hdfc_upi', hdfc_card: 'recon.mpr_stage_hdfc_card' };
+const TABLE: Record<StagedBank, string> = {
+  kotak: 'recon.mpr_stage_kotak', hdfc_upi: 'recon.mpr_stage_hdfc_upi', hdfc_card: 'recon.mpr_stage_hdfc_card', amex: 'recon.mpr_stage_amex',
+};
 const BANKS = Object.keys(TABLE) as StagedBank[];
 /** Rows per INSERT — a requeued month of files stays a sane statement size. */
 const CHUNK = 2000;
@@ -21,7 +22,7 @@ interface DbRow {
   terminal: string;
   outlet: string | null;
   file_name: string;
-  data: MprRow;
+  data: StagedRow['row'];
 }
 
 export function createPostgresMprStagingStore(pool: Pool): MprStagingStore {

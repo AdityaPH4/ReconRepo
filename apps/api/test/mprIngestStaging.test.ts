@@ -275,10 +275,55 @@ describe('runMprIngest() with staging', () => {
 
   it('reads a bank that is not staged yet in memory and moves its file after the run, as before', async () => {
     const s3 = new FakeS3();
-    s3.put(`${PENDING}u7_Export_Report_a.csv`, ['Record Type,Transaction Timestamp,Card Number,Charge Amount', 'ROC,16/10/2026 14:25:44,376539XXXXX2006,200.00'].join('\n'));
+    s3.put(`${PENDING}u7_FTD_301126_POS_ConsolidatedMerchantMpr.xlsx`, kotakFile([{ rrn: '700000000007', txnDate: '16-NOV-2026' }]));
     const res = await run(s3);
     assert.equal(res.ranReconciliation, true);
     assert.deepEqual([s3.keys('mpr-inbound/pending/').length, s3.keys('mpr-inbound/processed/').length], [0, 1]);
     assert.deepEqual(await getMprStagingStore().listAll(), []);
+  });
+
+  // AMEX exports are named `Export_Report<timestamp>.xls` — only their contents say AMEX — and overlap one another.
+  const dropAmex = (s3: FakeS3, n: number, rows: Array<{ at: string; card: string; amount: number }>) =>
+    s3.put(`${PENDING}u${n}_Export_Report11232026_12000${n}.csv`, ['Record Type,Transaction Timestamp,Card Number,Charge Amount', ...rows.map((r) => `ROC,${r.at},376539XXXXX${r.card},${r.amount}.00`)].join('\n'));
+  const amexDay = (id: string, outlet: string, businessDate: string, sales: Array<{ at: string; card: string; amount: number }>): SessionDTO =>
+    ({
+      meta: { id, outlet, businessDate, status: 'submitted', createdAt: `${businessDate}T20:00:00.000Z` },
+      snapshot: { meta: { businessDate, outlet }, settlementLedger: sales.map((s, i) => ({ acquirer: 'AMEX', rrn: '', cardNo: `376539XXXXX${s.card}`, plAmount: s.amount, outlet, posOrderNo: `a-${id}-${i}`, plDate: s.at })) },
+    }) as unknown as SessionDTO;
+
+  it('holds an AMEX payout until the POS day is uploaded, then settles it (BAGT 19 Nov, ₹2,878 on card 1002)', async () => {
+    const s3 = new FakeS3();
+    const sale = { card: '1002', amount: 2878 };
+    dropAmex(s3, 1, [{ at: '19/11/2026 18:01:47', ...sale }]);
+    dropAmex(s3, 2, [{ at: '19/11/2026 18:01:47', ...sale }]); // the next export repeats it
+
+    const first = await run(s3);
+    assert.equal(first.staging.loaded, 1);
+    assert.equal(first.staging.emitted, 0); // not Unexpected: BAGT's 19 Nov isn't uploaded yet
+    assert.equal((await getMprStagingStore().listAll()).length, 1);
+    assert.deepEqual(s3.keys('mpr-inbound/pending/'), []);
+
+    await submitDay(amexDay('bagt-19', 'BAGT', '2026-11-19', [{ at: '2026-11-19 18:01:47', ...sale }]));
+    const second = await run(s3);
+    assert.equal(second.staging.consumed, 1);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    const amex = (await getMprSessionStore().get(second.mprSessionId!))!.result.amexResults;
+    assert.deepEqual(amex.map((a) => [a._match, a.outlet, a.cardLast4, a.mprRow?.amount]), [['settled', 'BAGT', '1002', 2878]]);
+  });
+
+  it('calls an AMEX payout Unexpected only once every outlet has uploaded its day and the day before', async () => {
+    const s3 = new FakeS3();
+    dropAmex(s3, 3, [{ at: '16/11/2026 21:00:00', card: '3003', amount: 999 }]);
+    for (const o of ['BLRT', 'PUNT']) for (const d of ['2026-11-15', '2026-11-16']) await submitDay(amexDay(`${o}-${d}-x`, o, d, []));
+
+    const wait = await run(s3);
+    assert.equal(wait.staging.emitted, 0); // BAGT hasn't uploaded, and AMEX doesn't say which outlet it was
+
+    for (const d of ['2026-11-15', '2026-11-16']) await submitDay(amexDay(`BAGT-${d}-x`, 'BAGT', d, []));
+    const emit = await run(s3);
+    assert.equal(emit.staging.emitted, 1);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    const amex = (await getMprSessionStore().get(emit.mprSessionId!))!.result.amexResults;
+    assert.deepEqual(amex.map((a) => [a._match, a.cardLast4, a.mprRow?.amount]), [['unexpected', '3003', 999]]);
   });
 });

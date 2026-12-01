@@ -18,7 +18,7 @@ import type {
   UploadRole,
   UserRole,
 } from '@toit/contracts';
-import type { BankCounter, ClearedRow, CounterBank, DayTotals, MprRow } from '@toit/mpr-core';
+import type { AmexMprRow, BankCounter, ClearedRow, CounterBank, DayTotals, MprRow } from '@toit/mpr-core';
 import type { Advance, AdvanceApplication, BohEntry, OutletCode, TdsEntry } from '@toit/recon-core';
 
 // ── Object storage: raw uploaded files, byte-for-byte ────────────────────
@@ -237,11 +237,11 @@ export interface ActionLogStore {
 // transaction date, and deleted once reconciled (or reported as Unexpected) —
 // see docs/superpowers/specs/2026-11-19-mpr-staging-layer-design.md.
 
-export type StagedBank = 'kotak' | 'hdfc_upi' | 'hdfc_card';
+export type StagedBank = 'kotak' | 'hdfc_upi' | 'hdfc_card' | 'amex';
 
 export interface StagedRowInput {
   bank: StagedBank;
-  /** The engine's row identity (`source|rrn|amount|txnDate|settlementDate`). */
+  /** The engine's row identity (`source|rrn|amount|txnDate|settlementDate`; AMEX: `AMEX|timestamp|card|amount|settlementDate`). */
   identity: string;
   /** 1-based: identical twin rows inside one file get 1, 2, … */
   occurrence: number;
@@ -254,7 +254,7 @@ export interface StagedRowInput {
   outlet: string | null;
   /** The engine's `_file` for this row. */
   fileName: string;
-  row: MprRow;
+  row: MprRow | AmexMprRow;
 }
 
 export interface StagedRow extends StagedRowInput {

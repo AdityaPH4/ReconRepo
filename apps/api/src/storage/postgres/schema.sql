@@ -195,3 +195,18 @@ CREATE TABLE IF NOT EXISTS recon.mpr_stage_hdfc_card (
 );
 CREATE INDEX IF NOT EXISTS mpr_stage_hdfc_card_rrn_idx ON recon.mpr_stage_hdfc_card (rrn);
 CREATE INDEX IF NOT EXISTS mpr_stage_hdfc_card_outlet_date_idx ON recon.mpr_stage_hdfc_card (outlet, txn_date);
+
+-- AMEX has no RRN, terminal or outlet: rrn stays null and outlet null, so a row waits on every outlet's POS day.
+CREATE TABLE IF NOT EXISTS recon.mpr_stage_amex (
+  seq BIGSERIAL,
+  identity TEXT NOT NULL,
+  occurrence INTEGER NOT NULL,
+  rrn TEXT,
+  txn_date TEXT,
+  terminal TEXT NOT NULL DEFAULT '',
+  outlet TEXT,
+  file_name TEXT NOT NULL,
+  loaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  data JSONB NOT NULL,
+  PRIMARY KEY (identity, occurrence)
+);

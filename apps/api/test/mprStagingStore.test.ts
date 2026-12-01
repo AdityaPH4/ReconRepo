@@ -60,6 +60,17 @@ function spec(name: string, make: () => Promise<MprStagingStore>) {
       assert.equal(await store.deleteByIdentity('kotak', []), 0);
     });
 
+    it('keeps an AMEX row (no RRN, no outlet) in its own table and round-trips it', async () => {
+      await fresh();
+      const row = { txnDate: '2026-11-19', txnAt: '2026-11-19 18:01:47', cardLast4: '1002', amount: 2878, settlementDate: '2026-11-21', _file: 'Export_Report.xls' };
+      const amex = input('x', { bank: 'amex', identity: 'AMEX|2026-11-19 18:01:47|1002|2878|2026-11-21', rrn: null, outlet: null, terminal: '', txnDate: '2026-11-19', row });
+      await store.insertRows([amex, input('999')]);
+      const back = (await store.listAll()).find((r) => r.bank === 'amex');
+      assert.deepEqual([back?.row, back?.rrn, back?.outlet], [row, null, null]);
+      assert.equal(await store.deleteByIdentity('amex', [amex.identity]), 1);
+      assert.deepEqual((await store.listAll()).map((r) => r.bank), ['kotak']);
+    });
+
     it('reset empties both banks', async () => {
       await fresh();
       await store.insertRows([input('777'), input('888', { bank: 'hdfc_upi', identity: 'HDFC_UPI|888|100|x|y' })]);

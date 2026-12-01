@@ -61,7 +61,7 @@ import {
   type S3Client,
 } from '@aws-sdk/client-s3';
 import type { MprSessionDTO } from '@toit/contracts';
-import { applyReconciledAccumulator, detectAdapter, parseMprFile, type ReconciledDay } from '@toit/mpr-core';
+import { applyReconciledAccumulator, detectAdapter, isAmexBankRowSettled, parseMprFile, type AmexMprRow, type ReconciledDay } from '@toit/mpr-core';
 import { OUTLET_CODES } from '@toit/recon-core';
 import { config } from '../config.js';
 import { tryIngestLock } from '../storage/ingestLock.js';
@@ -72,7 +72,7 @@ import { missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toSta
 import { loadReconciledDay, loadRecentSettledKeys, mergeReconciledItems, saveReconciledDay } from './reconciledStore.js';
 import { getMprSessionStore, getMprStagingStore, getSessionStore } from '../storage/index.js';
 import { createRawS3Client } from '../storage/s3ObjectStore.js';
-import type { MprStagingStore, StagedBank, StagedRow } from '../storage/types.js';
+import type { MprStagingStore, StagedBank, StagedRow, StagedRowInput } from '../storage/types.js';
 
 /** Automated runs are attributed to a fixed, recognizable identity — never a real user email — so a human scanning `/mpr` can tell an automated run apart from a manual one at a glance. */
 const AUTOMATION_ACTOR = 'automation@mpr-ingest';
@@ -232,23 +232,34 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   // file's rows have no Layer-1 session of their own, so recognizing them as "already reconciled" needs a broader, session-agnostic
   // lookback. See `loadRecentSettledKeys`'s own doc comment.
   const recentSettledKeys = await loadRecentSettledKeys(s3, clock);
-  const alreadyReconciled = (r: { rrn: string | null }) => !!r.rrn && recentSettledKeys.has(r.rrn);
+  const alreadyReconciled = (r: StagedRowInput) => {
+    if (r.bank !== 'amex') return !!r.rrn && recentSettledKeys.has(r.rrn);
+    const a = r.row as AmexMprRow;
+    return isAmexBankRowSettled(recentSettledKeys, a.txnDate, a.cardLast4, a.amount, a.txnAt);
+  };
 
-  // 1. Load: Kotak / HDFC UPI files go into staging and move on as soon as their rows are saved; other banks stay for the batch below.
+  // 1. Load: Kotak / HDFC / AMEX files go into staging and move on as soon as their rows are saved; other banks stay for the batch below.
   // A file that errors is left where it is for the next run, and does not stop the others (nor the other banks) from going through.
   const batchKeys: string[] = [];
   let stagedFiles = 0;
   for (const key of pendingKeys) {
     const name = originalNameFromKey(key);
     const adapter = detectAdapter(name);
-    const bank = adapter ? STAGED_ADAPTERS[adapter] : undefined;
-    if (!adapter || !bank) {
+    // A name naming a bank that isn't staged goes to the batch unread. A name naming no bank is read first: AMEX exports
+    // arrive as `Export_Report<timestamp>.xls`, and only their contents say AMEX.
+    if (adapter && !STAGED_ADAPTERS[adapter]) {
       batchKeys.push(key);
       continue;
     }
     try {
       const res = await s3.send(new GetObjectCommand({ Bucket: config.objectStore.bucket, Key: key }));
       const parsed = parseMprFile(name, await streamToBuffer(res.Body), adapter);
+      const source = adapter ?? (parsed.source === 'UNKNOWN' ? null : parsed.source);
+      const bank = source ? STAGED_ADAPTERS[source] : undefined;
+      if (!bank) {
+        batchKeys.push(key); // not a staged bank by its contents either: the batch path, as before
+        continue;
+      }
       if (parsed.error) {
         console.error(`[mpr-ingest] ${name}: ${parsed.error} — moved to failed/`);
         await relocate(s3, key, config.mprMailbox.s3FailedPrefix);

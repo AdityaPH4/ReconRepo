@@ -12,16 +12,20 @@
  * The match engine itself is untouched.
  */
 
-import type { AdapterKey, MatchResult, MprRow, ParsedMprFile, UnexpectedMprRow } from '@toit/mpr-core';
+import type { AdapterKey, AmexMprRow, MatchResult, MprRow, ParsedMprFile, UnexpectedMprRow } from '@toit/mpr-core';
 import type { StagedBank, StagedRow, StagedRowInput } from '../storage/types.js';
 import { addDays, classifyFile, outletOfTerminal } from './mailFetchLedger.js';
 
-/** Banks whose files go through staging, by the adapter the file name resolves to. */
-export const STAGED_ADAPTERS: Partial<Record<AdapterKey, StagedBank>> = { KOTAK: 'kotak', HDFC_UPI: 'hdfc_upi', HDFC_CARD: 'hdfc_card' };
+/** Banks whose files go through staging, by the adapter the file resolves to (AMEX: from its contents — see `mprIngestService.ts`). */
+export const STAGED_ADAPTERS: Partial<Record<AdapterKey, StagedBank>> = { KOTAK: 'kotak', HDFC_UPI: 'hdfc_upi', HDFC_CARD: 'hdfc_card', AMEX: 'amex' };
 
 /** The match engine's own row identity (`engine/match.ts`) — what makes two rows "the same row" across files. */
 export const rowIdentity = (r: Pick<MprRow, '_source' | 'rrn' | 'grossAmount' | 'txnDateRaw' | 'txnDate' | 'settlementDate'>): string =>
   `${r._source}|${r.rrn}|${r.grossAmount}|${r.txnDateRaw || r.txnDate}|${r.settlementDate}`;
+
+/** Same for an AMEX ROC row, which has no RRN: the engine's AMEX identity, so a transaction repeated by overlapping exports is staged once. */
+export const amexIdentity = (r: Pick<AmexMprRow, 'txnAt' | 'txnDate' | 'cardLast4' | 'amount' | 'settlementDate'>): string =>
+  `AMEX|${r.txnAt ?? r.txnDate}|${r.cardLast4}|${r.amount}|${r.settlementDate}`;
 
 /** The identity of the bank row behind an `unexpected` entry — built from the same fields the engine copied out of it. */
 export const unexpectedIdentity = (u: Pick<UnexpectedMprRow, '_source' | 'rrn' | 'mprAmount' | 'mprTxnDate' | 'mprDate'>): string =>
@@ -39,17 +43,19 @@ function readableDate(s: string | null | undefined): string | null {
  * one whose date can't be read is kept (with a null date) so it can wait and be reported.
  */
 export function toStagedRows(parsed: ParsedMprFile, bank: StagedBank, originalName: string, startDate: string): StagedRowInput[] {
-  const terminal = classifyFile(originalName)?.terminal ?? '';
-  const outlet = outletOfTerminal(bank, terminal);
+  const amex = bank === 'amex';
+  // An AMEX export names no terminal or outlet, so its rows wait on every outlet's POS day (see `missingDays`).
+  const terminal = amex ? '' : classifyFile(originalName)?.terminal ?? '';
+  const outlet = amex ? null : outletOfTerminal(bank, terminal);
   const seen = new Map<string, number>();
   const out: StagedRowInput[] = [];
-  for (const row of parsed.rows as MprRow[]) {
+  for (const row of parsed.rows) {
     const txnDate = readableDate(row.txnDate);
     if (txnDate && txnDate < startDate) continue;
-    const identity = rowIdentity(row);
+    const identity = amex ? amexIdentity(row as AmexMprRow) : rowIdentity(row as MprRow);
     const occurrence = (seen.get(identity) ?? 0) + 1;
     seen.set(identity, occurrence);
-    out.push({ bank, identity, occurrence, rrn: row.rrn, txnDate, terminal, outlet, fileName: parsed.filename, row });
+    out.push({ bank, identity, occurrence, rrn: amex ? null : (row as MprRow).rrn, txnDate, terminal, outlet, fileName: parsed.filename, row });
   }
   return out;
 }
@@ -61,10 +67,12 @@ export function rowsToParsedFiles(staged: StagedRow[]): ParsedMprFile[] {
     const key = `${s.bank}|${s.fileName}`;
     let file = files.get(key);
     if (!file) {
-      file = { source: s.row._source, matchStrategy: 'rrn', rows: [], filename: s.fileName };
+      file = s.bank === 'amex'
+        ? { source: 'AMEX', matchStrategy: 'batch', rows: [], filename: s.fileName }
+        : { source: (s.row as MprRow)._source, matchStrategy: 'rrn', rows: [], filename: s.fileName };
       files.set(key, file);
     }
-    (file.rows as MprRow[]).push(s.row);
+    (file.rows as Array<MprRow | AmexMprRow>).push(s.row);
   }
   return [...files.values()];
 }
@@ -109,12 +117,24 @@ export interface Partition {
 export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: PartitionContext): Partition {
   const stagedBy = new Map<string, StagedRow>(); // first occurrence stands for its twins: they share a file, terminal and date
   for (const s of staged) if (!stagedBy.has(s.identity)) stagedBy.set(s.identity, s);
+  const emittedIds = new Set<string>();
 
   const consumedIds = new Set<string>();
   for (const r of [...result.settled, ...result.amountMismatch]) consumedIds.add(rowIdentity(r.mpr));
   for (const u of result.upiResults) if (u.mpr) consumedIds.add(rowIdentity(u.mpr));
+  for (const a of result.amexResults) if ((a._match === 'settled' || a._match === 'mismatch') && a.mprRow) consumedIds.add(amexIdentity(a.mprRow));
 
-  const emittedIds = new Set<string>();
+  // AMEX bank rows nothing matched come back as `unexpected` amexResults: same rule as Unexpected below — reported once nothing they wait on is left.
+  const amexResults = result.amexResults.filter((a) => {
+    if (a._match !== 'unexpected' || !a.mprRow) return true;
+    const id = amexIdentity(a.mprRow);
+    const s = stagedBy.get(id);
+    if (!s) return true; // a row from a file outside staging — reported as before
+    if (consumedIds.has(id) || !readyToReport(s, ctx)) return false;
+    emittedIds.add(id);
+    return true;
+  });
+
   const unexpected: UnexpectedMprRow[] = [];
   for (const u of result.unexpected) {
     const id = unexpectedIdentity(u);
@@ -136,7 +156,7 @@ export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: P
     }
   }
 
-  const out: Partition = { consumed: [], emitted: [], waiting: [], result: { ...result, unexpected, ambiguous } };
+  const out: Partition = { consumed: [], emitted: [], waiting: [], result: { ...result, unexpected, ambiguous, amexResults } };
   for (const s of staged) (consumedIds.has(s.identity) ? out.consumed : emittedIds.has(s.identity) ? out.emitted : out.waiting).push(s);
   return out;
 }
