@@ -1,0 +1,182 @@
+# CI/CD for the recon app.
+#
+# Every push, on any branch, runs the checks. Deploying is a button:
+#   GitHub → Actions → Pipeline → Run workflow → Branch: main → Run workflow
+# The deploy job starts only after the blocking checks pass for that same commit. It then ships one
+# image to all four Lambdas and builds the website (Amplify) from the same commit, so the two can't drift.
+#
+# Blocking (a failure stops the deploy):
+#   build · type check · tests · Lambda image build · secret scan · smoke test (after deploy; rolls back)
+# Warning only (a yellow note on the run, or the Security tab; never blocks):
+#   dependency audit · lint · CodeQL · ECR image scan
+# shortcut: the warning-only checks fail on problems that already exist; switch each one to blocking once those are fixed.
+
+name: Pipeline
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Build, type check, tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22 # same as the Lambda runtime
+          cache: npm
+      - run: npm ci
+      - name: Type check (builds the shared packages first)
+        run: npm run typecheck
+      - name: Tests (recon-core, mpr-core)
+        run: npm test
+      - name: Tests (API, two of them against a throwaway Postgres)
+        env:
+          PGPASSWORD: postgres
+          # Two databases: these test files run in parallel, and each rebuilds the schema and empties its tables.
+          COUNTER_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+          STAGING_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/staging_test
+        run: |
+          psql -h localhost -U postgres -c 'CREATE DATABASE staging_test'
+          npm run test --workspace @toit/api
+      - name: Website builds
+        run: npm run build --workspace @toit/web
+
+  image:
+    name: Lambda image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --platform linux/amd64 --provenance=false --sbom=false -f apps/api/Dockerfile.lambda .
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every commit, so a secret added and later deleted is still caught
+      - name: gitleaks over the full history (values redacted, because this repo's logs are public)
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner --verbose
+
+  warnings:
+    name: Audit and lint (warning only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Dependency audit
+        run: npm audit --omit=dev --audit-level=high || echo "::warning title=Dependency audit::Libraries with known security holes; see this step's log."
+      - name: Lint
+        run: npx eslint . || echo "::warning title=Lint::ESLint found problems; see this step's log."
+
+  codeql:
+    name: CodeQL (warning only, results in the Security tab)
+    if: ${{ !github.event.repository.private }} # free on public repos only
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+      - uses: github/codeql-action/analyze@v4
+
+  deploy:
+    name: Deploy (4 Lambdas + website)
+    needs: [checks, image, secrets]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy # a second deploy waits for the first to finish
+    permissions:
+      contents: read
+      id-token: write # lets this job sign in to AWS as the deploy role; no stored keys
+    env:
+      AWS_REGION: ap-south-1
+      ECR_REPO: toit-recon-api-lambda
+      FUNCTIONS: lambda-recon-function lambda-recon-auth-function mpr-mail-fetch mpr-ingest # all four run the same image
+      AMPLIFY_APP_ID: dqu1xctren9k7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::746669213597:role/github-recon-deploy
+          aws-region: ap-south-1
+
+      - name: Build and push the Lambda image
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+          image="$registry/$ECR_REPO:main-${GITHUB_SHA::7}"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker build --platform linux/amd64 --provenance=false --sbom=false -f apps/api/Dockerfile.lambda -t "$image" .
+          docker push "$image"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Switch the four Lambdas to the new image
+        run: |
+          echo "| Lambda | Before | Now |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in $FUNCTIONS; do
+            prev=$(aws lambda get-function --function-name "$f" --query Code.ImageUri --output text)
+            echo "$f $prev" >> "$RUNNER_TEMP/previous-images"
+            aws lambda update-function-code --function-name "$f" --image-uri "$IMAGE" > /dev/null
+            echo "| $f | \`${prev##*:}\` | \`${IMAGE##*:}\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          for f in $FUNCTIONS; do aws lambda wait function-updated-v2 --function-name "$f"; done
+
+      - name: Smoke test (API and sign-in answer)
+        run: |
+          api=$(aws lambda get-function-url-config --function-name lambda-recon-function --query FunctionUrl --output text)
+          auth=$(aws lambda get-function-url-config --function-name lambda-recon-auth-function --query FunctionUrl --output text)
+          curl -fsS --retry 5 --retry-all-errors --max-time 20 "${api%/}/api/health"
+          curl -fsS --retry 5 --retry-all-errors --max-time 20 "${auth%/}/auth/health"
+
+      - name: Roll back to the previous images (only if the switch or smoke test failed)
+        if: failure()
+        run: |
+          [ -s "$RUNNER_TEMP/previous-images" ] || exit 0 # failed before anything was switched
+          while read -r f prev; do aws lambda update-function-code --function-name "$f" --image-uri "$prev" > /dev/null; done < "$RUNNER_TEMP/previous-images"
+          while read -r f prev; do aws lambda wait function-updated-v2 --function-name "$f"; done < "$RUNNER_TEMP/previous-images"
+          echo "**Rolled back:** every Lambda is on its previous image again." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy the website from the same commit
+        run: |
+          job=$(aws amplify start-job --app-id "$AMPLIFY_APP_ID" --branch-name main --job-type RELEASE --commit-id "$GITHUB_SHA" --query jobSummary.jobId --output text)
+          echo "Amplify build $job started"
+          for _ in $(seq 90); do # up to 15 minutes
+            status=$(aws amplify get-job --app-id "$AMPLIFY_APP_ID" --branch-name main --job-id "$job" --query job.summary.status --output text)
+            case "$status" in
+              SUCCEED) echo "| website (Amplify build $job) | | \`main-${GITHUB_SHA::7}\` |" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+              FAILED|CANCELLED) echo "::error title=Website deploy $status::Amplify build $job; the previous website stays live."; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error title=Website deploy still running::Amplify build $job passed 15 minutes; check the Amplify console."
+          exit 1
+
+      - name: Image scan (warning only)
+        continue-on-error: true
+        run: |
+          id="imageTag=main-${GITHUB_SHA::7}"
+          aws ecr wait image-scan-complete --repository-name "$ECR_REPO" --image-id "$id"
+          counts=$(aws ecr describe-image-scan-findings --repository-name "$ECR_REPO" --image-id "$id" --query imageScanFindings.findingSeverityCounts --output json)
+          echo "Findings by severity: $counts"
+          case "$counts" in *CRITICAL*|*HIGH*) echo "::warning title=Image scan::$counts; details in ECR under image main-${GITHUB_SHA::7}" ;; esac
