@@ -28,6 +28,7 @@ import type { SessionDTO } from '@toit/contracts';
 import {
   bankOk,
   cashOk,
+  entryNet,
   fmt,
   hdfcLinkCompleteness,
   hdfcLinkOk,
@@ -91,6 +92,20 @@ function diffLabel(diff: number, hasSummary: boolean): string {
   return `${fmt(Math.abs(diff))} ${diff > 0 ? 'excess' : 'shortage'}`;
 }
 
+/** What a tab's justifications leave: the raw diff when there are none (legacy's text, unchanged), else diff − justified. */
+function leftover(diff: number, justified: number): number {
+  return justified ? diff - justified : diff;
+}
+
+/** Tile text for a tab with justifications: "Balanced" only when they net it off, else what they leave. */
+function nettedLabel(diff: number, justified: number, hasSummary: boolean): string {
+  if (!justified) return diffLabel(diff, hasSummary);
+  if (!hasSummary) return 'No summary';
+  const left = diff - justified;
+  if (Math.abs(left) < 0.5) return 'Balanced';
+  return `${fmt(Math.abs(left))} ${left > 0 ? 'excess' : 'shortage'} not netted off`;
+}
+
 /** `ok` → neutral; otherwise the raw diff's sign decides shortage(red)/excess(green) — legacy never colors an excess red, however large. */
 function directionalStat(ok: boolean, diff: number): Stat {
   if (ok) return 'ok';
@@ -122,6 +137,10 @@ function buildTiles(session: SessionDTO): Tile[] {
   const kotakDiff = totals.kotakUpi.diff ?? 0;
   const upiDiff = (hdfcCompleteness ? hdfcCompleteness.netDiff : hdfcAggregateDiff) + kotakDiff;
   const upiResolved = upiOk({ hasSummary, hdfcCompleteness, hdfcAggregateDiff, kotakDiff, entries });
+  // With an HDFC statement the HDFC side is judged row by row; without one, the whole tab nets against its justifications.
+  const upiJustified = hdfcCompleteness ? 0 : entryNet(entries, 'upi');
+  const cashJustified = entryNet(entries, 'cash');
+  const bankJustified = entryNet(entries, 'bank');
 
   // ── Bank ──────────────────────────────────────────────────────────────
   const bankDiff = totals.bank.diff ?? 0;
@@ -131,6 +150,7 @@ function buildTiles(session: SessionDTO): Tile[] {
   const linkCompleteness = hdfcLinkCompleteness(result.linkStmt as never, entries, justification.squareOff);
   const hdfcLinkDiff = linkCompleteness ? linkCompleteness.netDiff : (totals.hdfcLink.diff ?? 0);
   const hdfcLinkResolved = hdfcLinkOk({ hasSummary, linkCompleteness, hdfcLinkDiff, entries });
+  const linkJustified = linkCompleteness ? 0 : entryNet(entries, 'hdfc_link');
 
   return [
     {
@@ -143,30 +163,30 @@ function buildTiles(session: SessionDTO): Tile[] {
     {
       id: 'cash',
       label: 'Cash',
-      main: diffLabel(cashDiff, hasSummary),
+      main: nettedLabel(cashDiff, cashJustified, hasSummary),
       note: `${result.cash.length} Payment Report transactions`,
-      stat: directionalStat(cashResolved, cashDiff),
+      stat: directionalStat(cashResolved, leftover(cashDiff, cashJustified)),
     },
     {
       id: 'upi',
       label: 'HDFC / Kotak UPI',
-      main: diffLabel(upiDiff, hasSummary),
+      main: nettedLabel(upiDiff, upiJustified, hasSummary),
       note: `${result.upi.length} Payment Report rows`,
-      stat: directionalStat(upiResolved, upiDiff),
+      stat: directionalStat(upiResolved, leftover(upiDiff, upiJustified)),
     },
     {
       id: 'bank',
       label: 'Bank Transfer',
-      main: diffLabel(bankDiff, hasSummary),
+      main: nettedLabel(bankDiff, bankJustified, hasSummary),
       note: `${result.bank.length} Payment Report rows`,
-      stat: directionalStat(bankResolved, bankDiff),
+      stat: directionalStat(bankResolved, leftover(bankDiff, bankJustified)),
     },
     {
       id: 'hdfc_link',
       label: 'HDFC Link',
-      main: diffLabel(hdfcLinkDiff, hasSummary),
+      main: nettedLabel(hdfcLinkDiff, linkJustified, hasSummary),
       note: `${result.hdfcLink.length} Payment Report rows`,
-      stat: directionalStat(hdfcLinkResolved, hdfcLinkDiff),
+      stat: directionalStat(hdfcLinkResolved, leftover(hdfcLinkDiff, linkJustified)),
     },
     {
       id: 'swiggy',

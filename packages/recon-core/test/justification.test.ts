@@ -1472,3 +1472,25 @@ describe('buildReportHtml()', () => {
     assert.match(taxesSection, /₹0\.00/);
   });
 });
+
+describe('a tab is judged on what its justifications leave, not on its raw difference', () => {
+  const just = (source: JustificationEntry['source'], amount: number) => [entry({ source, direction: 'excess', remark: 'Tips', amount })];
+  const upi = (diff: number, entries: JustificationEntry[]) => upiOk({ hasSummary: true, hdfcCompleteness: null, hdfcAggregateDiff: diff, kotakDiff: 0, entries });
+
+  it('UPI without an HDFC statement: a ₹0 difference with a ₹500 justification is not balanced', () => {
+    assert.equal(upi(0, just('upi', 500)), false);
+    assert.equal(upi(500, just('upi', 500)), true);
+    assert.equal(upi(0, []), true);
+  });
+
+  it('Cash: the ₹300 band applies to what is left, so ₹0 with a ₹1,000 justification fails but ₹200 less ₹150 passes', () => {
+    assert.equal(cashOk(0, just('cash', 1000)), false);
+    assert.equal(cashOk(200, just('cash', 150)), true);
+    assert.equal(cashOk(250, []), true);
+  });
+
+  it('Bank and HDFC Link: a ₹0 difference with a ₹500 justification is not balanced', () => {
+    assert.equal(bankOk(true, 0, just('bank', 500)), false);
+    assert.equal(hdfcLinkOk({ hasSummary: true, linkCompleteness: null, hdfcLinkDiff: 0, entries: just('hdfc_link', 500) }), false);
+  });
+});

@@ -96,20 +96,18 @@ export function entryNet(entries: readonly JustificationEntry[], source: Justifi
     .reduce((s, e) => s + (e.direction === 'excess' ? e.amount : -e.amount), 0);
 }
 
-/** Cash is the only source with the ₹300 leniency band, both on the raw diff and on the residual. */
+/**
+ * Cash is the only source with the ₹300 leniency band. Every tab is judged on what its justifications leave
+ * (diff − justified), never on the raw diff alone: a raw ₹0 with a ₹500 justification is ₹500 not netted off.
+ */
 export function cashOk(diff: number, entries: readonly JustificationEntry[]): boolean {
-  const absDiff = Math.abs(diff);
-  if (absDiff < AMOUNT_EPSILON || absDiff <= THRESHOLD) return true;
-  const residual = diff - entryNet(entries, 'cash');
-  return Math.abs(residual) <= THRESHOLD;
+  return Math.abs(diff - entryNet(entries, 'cash')) <= THRESHOLD;
 }
 
 /** No leniency band — Bank must be justified to within ε once a Payment Summary exists. */
 export function bankOk(hasSummary: boolean, diff: number, entries: readonly JustificationEntry[]): boolean {
   if (!hasSummary) return true;
-  if (Math.abs(diff) < AMOUNT_EPSILON) return true;
-  const residual = diff - entryNet(entries, 'bank');
-  return Math.abs(residual) < AMOUNT_EPSILON;
+  return Math.abs(diff - entryNet(entries, 'bank')) < AMOUNT_EPSILON;
 }
 
 export interface HdfcLinkOkParams {
@@ -128,11 +126,7 @@ export interface HdfcLinkOkParams {
  */
 export function hdfcLinkOk({ hasSummary, linkCompleteness, hdfcLinkDiff, entries }: HdfcLinkOkParams): boolean {
   if (!hasSummary) return true;
-  if (!linkCompleteness) {
-    if (Math.abs(hdfcLinkDiff) < AMOUNT_EPSILON) return true;
-    const residual = hdfcLinkDiff - entryNet(entries, 'hdfc_link');
-    return Math.abs(residual) < AMOUNT_EPSILON;
-  }
+  if (!linkCompleteness) return Math.abs(hdfcLinkDiff - entryNet(entries, 'hdfc_link')) < AMOUNT_EPSILON;
   return linkCompleteness.allResolved;
 }
 
@@ -155,11 +149,7 @@ export function upiOk({ hasSummary, hdfcCompleteness, hdfcAggregateDiff, kotakDi
   if (!hasSummary) return true;
   const net = entryNet(entries, 'upi');
 
-  if (!hdfcCompleteness) {
-    const upiDiffAmt = hdfcAggregateDiff + kotakDiff;
-    const residual = upiDiffAmt - net;
-    return Math.abs(upiDiffAmt) < AMOUNT_EPSILON || Math.abs(residual) < AMOUNT_EPSILON;
-  }
+  if (!hdfcCompleteness) return Math.abs(hdfcAggregateDiff + kotakDiff - net) < AMOUNT_EPSILON;
 
   const upiDiffAmt = hdfcCompleteness.netDiff + kotakDiff;
   const residual = upiDiffAmt - net;
