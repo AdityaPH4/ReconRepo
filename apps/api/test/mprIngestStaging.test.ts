@@ -154,6 +154,23 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(unexpected.map((u) => [u.rrn, u.outlet, u.txnDate]), [['200000000002', 'BLRT', '2026-11-16']]);
   });
 
+  it('counts a bank payment as accounted for when a GM recorded its RRN clearing a Bill on Hold, instead of calling it Unexpected', async () => {
+    const s3 = new FakeS3();
+    dropKotak(s3, 21, [{ rrn: '210000000021', txnDate: '16-NOV-2026' }]);
+    await submitDay(posDay('blrt-15h', 'BLRT', '2026-11-15', []));
+    const clearing = posDay('blrt-16h', 'BLRT', '2026-11-16', []);
+    (clearing as unknown as { justification: unknown }).justification = {
+      entries: [{ id: 'e1', source: 'boh', targetKey: null, direction: 'excess', remark: 'Bill on Hold Cleared', amount: 500, rrn: '210000000021' }],
+    };
+    await submitDay(clearing);
+
+    const res = await run(s3);
+    assert.equal(res.staging.emitted, 0);
+    assert.equal(res.staging.swept, 1);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.equal((await getMprSessionStore().get(res.mprSessionId!))?.result.unexpected.length ?? 0, 0);
+  });
+
   it('adds nothing when a file whose rows already settled is sent again', async () => {
     const s3 = new FakeS3();
     dropKotak(s3, 3, [{ rrn: '300000000003', txnDate: '16-NOV-2026' }]);

@@ -71,6 +71,14 @@ export function createMemorySessionStore(): SessionStore {
         .sort((a, b) => a.meta.createdAt.localeCompare(b.meta.createdAt));
     },
 
+    async bohClearedRrns() {
+      return new Set(
+        [...sessions.values()]
+          .filter((s) => s.meta.status === 'submitted')
+          .flatMap((s) => (s.justification?.entries ?? []).filter((e) => e.remark === 'Bill on Hold Cleared' && /^\d{12}$/.test(e.rrn ?? '')).map((e) => e.rrn!)),
+      );
+    },
+
     async submittedDays(since) {
       return new Set(
         [...sessions.values()]

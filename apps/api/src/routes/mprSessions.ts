@@ -251,10 +251,13 @@ mprSessionsRouter.get('/gm-status', async (req, res, next) => {
 
 /** Bank-only rows carry no outlet, so they're only fetched for the all-outlets view. */
 async function loadDay(date: string, outlet: string | null): Promise<MprSessionDTO> {
-  const [data, snapshot] = await Promise.all([
+  const [data, snapshot, bohCleared] = await Promise.all([
     getMprSessionStore().listDayRows([date], !outlet),
     getSessionStore().snapshotCountsForDay(date, outlet),
+    outlet ? Promise.resolve(new Set<string>()) : getSessionStore().bohClearedRrns(),
   ]);
+  // A bank payment whose RRN a GM recorded clearing a Bill on Hold is accounted for — not Unexpected or Ambiguous.
+  for (const rrn of bohCleared) data.settledKeys.add(rrn);
   const counts: MprSnapshotCountsDTO['counts'] = { amex: 0, kotak: 0, pinelabs: 0, hdfc_upi: 0, hdfc_dynamic: 0, hdfc_link: 0, hdfc_static: snapshot.staticUpiOrders };
   for (const [acquirer, n] of Object.entries(snapshot.byAcquirer)) counts[bankFamily(acquirer)] += n;
   // The day's running counters. They only ever add to the page — if the tables aren't there yet or the read fails, the page still renders from the rows.

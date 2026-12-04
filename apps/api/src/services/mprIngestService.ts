@@ -231,7 +231,8 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   // Independent of the per-date accumulators below (which only cover business dates this run's own snapshots touch) — a resent bank
   // file's rows have no Layer-1 session of their own, so recognizing them as "already reconciled" needs a broader, session-agnostic
   // lookback. See `loadRecentSettledKeys`'s own doc comment.
-  const recentSettledKeys = await loadRecentSettledKeys(s3, clock);
+  // A payment a GM recorded clearing a Bill on Hold is accounted for by that POS submission, so it counts as reconciled too.
+  const recentSettledKeys = new Set([...(await loadRecentSettledKeys(s3, clock)), ...(await sessionStore.bohClearedRrns())]);
   const alreadyReconciled = (r: StagedRowInput) => {
     if (r.bank !== 'amex') return !!r.rrn && recentSettledKeys.has(r.rrn);
     const a = r.row as AmexMprRow;

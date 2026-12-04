@@ -86,6 +86,8 @@ export interface SessionStore {
    * outlet's POS day been submitted?" (a draft or discarded session is not).
    */
   submittedDays(since: string): Promise<Set<string>>;
+  /** Payment RRNs GMs recorded when clearing a Bill on Hold, across submitted sessions: MPR counts those bank payments as accounted for, never Unexpected. */
+  bohClearedRrns(): Promise<Set<string>>;
   /**
    * What the saved POS-recon JSON of one business day holds, counted in the
    * database without loading the snapshots: settlement-ledger rows per

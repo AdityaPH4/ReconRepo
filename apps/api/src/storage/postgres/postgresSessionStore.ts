@@ -103,6 +103,15 @@ export function createPostgresSessionStore(pool: Pool): SessionStore {
       return rows.map((r) => r.data);
     },
 
+    async bohClearedRrns() {
+      // Whole-table read of one small array per session: ~170 ms over every submitted session (Dec 2026).
+      const { rows } = await pool.query<{ rrn: string }>(
+        `SELECT DISTINCT e->>'rrn' AS rrn FROM recon.sessions s, jsonb_array_elements(s.data->'justification'->'entries') e
+         WHERE s.status = 'submitted' AND e->>'remark' = 'Bill on Hold Cleared' AND e->>'rrn' ~ '^[0-9]{12}$'`,
+      );
+      return new Set(rows.map((r) => r.rrn));
+    },
+
     async submittedDays(since) {
       const { rows } = await pool.query<{ outlet: string; d: string }>(
         `SELECT DISTINCT outlet, data->'meta'->>'businessDate' AS d FROM recon.sessions
