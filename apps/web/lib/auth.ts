@@ -31,9 +31,28 @@ export function clearToken(): void {
 }
 
 /** Spread into a `fetch` call's `headers` — a no-op object when signed out, so callers don't need to branch. */
+/** An admin's "View as" pick (an outlet code), kept per browser; the API ignores it for anyone but an admin. */
+const VIEW_AS_KEY = 'toit-view-as';
+export function getViewAs(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(VIEW_AS_KEY);
+  } catch {
+    return null;
+  }
+}
+export function setViewAs(outlet: string | null): void {
+  try {
+    if (outlet) window.localStorage.setItem(VIEW_AS_KEY, outlet);
+    else window.localStorage.removeItem(VIEW_AS_KEY);
+  } catch {
+    /* storage blocked: the pick just doesn't stick */
+  }
+}
+
 export function authHeaders(): Record<string, string> {
   const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  const viewAs = getViewAs();
+  return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(viewAs ? { 'X-View-As': viewAs } : {}) };
 }
 
 /** Redirects the browser into the Google sign-in round trip. `returnTo` is where the app lands after a successful sign-in. */

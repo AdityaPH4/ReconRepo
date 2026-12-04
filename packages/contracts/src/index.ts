@@ -719,6 +719,8 @@ export interface CurrentUserDTO {
   role: UserRole;
   /** `null` for admins, who see every outlet. */
   outlet: OutletCode | null;
+  /** Set when an admin is acting as this outlet's GM ("View as"): the real role behind the GM view. */
+  viewingAsBy?: 'admin';
 }
 
 // ── Action log — a rolling audit trail, 10-day retention ──────────────────

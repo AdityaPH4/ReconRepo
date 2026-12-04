@@ -14,6 +14,7 @@
 
 import type { CurrentUserDTO } from '@toit/contracts';
 import type { NextFunction, Request, Response } from 'express';
+import { OUTLET_CODES, type OutletCode } from '@toit/recon-core';
 import { config } from '../config.js';
 import { verifyToken } from '../services/authToken.js';
 
@@ -26,13 +27,21 @@ declare global {
   }
 }
 
+/**
+ * "View as": an admin's request carrying `X-View-As: <outlet>` is served exactly as that outlet's GM — same scoping, same
+ * screens — under the admin's own email, so the action log still names them. Only an admin can do this, and only downward.
+ */
+export function applyViewAs(user: CurrentUserDTO, viewAs: string | undefined): CurrentUserDTO {
+  if (user.role !== 'admin' || !viewAs || !OUTLET_CODES.includes(viewAs as OutletCode)) return user;
+  return { email: user.email, role: 'gm', outlet: viewAs as OutletCode, viewingAsBy: 'admin' };
+}
+
 export function attachUser(req: Request, res: Response, next: NextFunction): void {
   if (!config.auth.enabled) {
-    req.user = {
-      email: config.auth.devUser.email,
-      role: config.auth.devUser.role,
-      outlet: config.auth.devUser.outlet,
-    };
+    req.user = applyViewAs(
+      { email: config.auth.devUser.email, role: config.auth.devUser.role, outlet: config.auth.devUser.outlet },
+      req.header('x-view-as'),
+    );
     next();
     return;
   }
@@ -49,7 +58,7 @@ export function attachUser(req: Request, res: Response, next: NextFunction): voi
     res.status(401).json({ error: 'Sign in required.' });
     return;
   }
-  req.user = { email: payload.email, role: payload.role, outlet: payload.outlet };
+  req.user = applyViewAs({ email: payload.email, role: payload.role, outlet: payload.outlet }, req.header('x-view-as'));
   next();
 }
 
