@@ -17,7 +17,7 @@
 
 import { useEffect, useState } from 'react';
 import type { SessionListItemDTO } from '@toit/contracts';
-import { todayIsoIST } from '@toit/recon-core';
+import { OUTLET_CODES, OUTLET_NAMES, todayIsoIST } from '@toit/recon-core';
 import { fmt } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { diffClass } from '@/components/ui/table';
@@ -68,6 +68,7 @@ export function PastSessionsList() {
   const [dateQuery, setDateQuery] = useState('');
   const [filterDate, setFilterDate] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [outlet, setOutlet] = useState('');
 
   useEffect(() => {
     // No dependency array items needed beyond mount — this component is
@@ -75,15 +76,17 @@ export function PastSessionsList() {
     // `ReconciliationApp`, so it remounts fresh (refetching) every time a
     // submission returns there, the same way `MprApp`'s own past-runs list
     // does via its `[session]` effect dependency.
-    listSessions()
+    listSessions({ outlet: outlet || undefined, businessDate: filterDate ?? undefined })
       .then(setSessions)
       .catch(() => setSessions([]));
-  }, []);
+    // Refetches when the outlet changes; a date search sets `filterDate` itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlet]);
 
   function handleSearch(): void {
     if (!dateQuery) return;
     setSearching(true);
-    listSessions({ businessDate: dateQuery })
+    listSessions({ businessDate: dateQuery, outlet: outlet || undefined })
       .then((rows) => {
         setSessions(rows);
         setFilterDate(dateQuery);
@@ -96,7 +99,7 @@ export function PastSessionsList() {
     setDateQuery('');
     setFilterDate(null);
     setSessions(null);
-    listSessions()
+    listSessions({ outlet: outlet || undefined })
       .then(setSessions)
       .catch(() => setSessions([]));
   }
@@ -126,6 +129,17 @@ export function PastSessionsList() {
             value={dateQuery}
             onChange={(e) => setDateQuery(e.target.value)}
           />
+          <label className="text-tiny text-ink-3 font-semibold" htmlFor="past-sessions-outlet">
+            Outlet
+          </label>
+          <select id="past-sessions-outlet" className="toolbar-input" value={outlet} onChange={(e) => { setSessions(null); setOutlet(e.target.value); }}>
+            <option value="">All outlets</option>
+            {OUTLET_CODES.map((code) => (
+              <option key={code} value={code}>
+                {OUTLET_NAMES[code]}
+              </option>
+            ))}
+          </select>
           <button type="button" className="btn" disabled={!dateQuery || searching} onClick={handleSearch}>
             {searching ? 'Searching…' : 'Search'}
           </button>

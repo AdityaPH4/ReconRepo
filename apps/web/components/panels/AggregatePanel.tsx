@@ -43,7 +43,7 @@ export function AggregatePanel({ title, totals, rows, note, extraStats, showPaym
   return (
     <div className="panel">
       <div className="info-panel">
-        <div className="info-grid">
+        <div className="info-grid info-grid-one-row" style={{ ['--tiles' as string]: 1 + (totals ? 2 : 0) + (extraStats?.length ?? 0) }}>
           <div className="info-card">
             <p className="info-label">POS total</p>
             <p className="info-value">{fmt(total)}</p>

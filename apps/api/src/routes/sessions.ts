@@ -251,7 +251,10 @@ sessionsRouter.get('/', async (req, res, next) => {
     const rawLimit = req.query.limit ? Number(req.query.limit) : undefined;
     const limit = rawLimit && Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 200;
     const businessDate = typeof req.query.businessDate === 'string' ? req.query.businessDate : undefined;
-    const items = await getSessionStore().list({ outlet: outletScope(req), limit, businessDate });
+    // An admin may narrow the list to one outlet; a GM is always scoped to their own.
+    const asked = typeof req.query.outlet === 'string' ? (req.query.outlet as OutletCode) : null;
+    const outlet = outletScope(req) ?? (asked && OUTLET_CODES.includes(asked) ? asked : null);
+    const items = await getSessionStore().list({ outlet, limit, businessDate });
     // A GM's "Past sessions" list is capped to the same window the report
     // route itself enforces — an older session (or an out-of-window
     // `businessDate` lookup) simply doesn't show up, rather than listing a

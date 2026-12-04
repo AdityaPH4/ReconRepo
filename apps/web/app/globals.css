@@ -644,6 +644,13 @@
     @apply grid gap-3 mb-6 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))];
   }
 
+  /* Every tile on one row on a wide screen (Swiggy/Zomato has seven); narrow screens still wrap. */
+  @media (min-width: 1024px) {
+    .info-grid-one-row {
+      grid-template-columns: repeat(var(--tiles), minmax(0, 1fr));
+    }
+  }
+
   .info-card {
     @apply bg-sunken border border-line rounded-control p-4;
   }
