@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  ANGEL_TREE_CARD_PRICE,
+  angelTreeCardsError,
+  NO_RRN_REMARKS,
+  REMARKS_EXCESS,
+  REMARKS_SHORTAGE,
+  ROUTINE_REMARKS,
+} from '../dist/index.js';
+
+describe('Angel Tree Card', () => {
+  it('is offered under Excess only, so every payment mode gets it and no shortage does', () => {
+    assert.ok((REMARKS_EXCESS as readonly string[]).includes('Angel Tree Card'));
+    assert.ok(!(REMARKS_SHORTAGE as readonly string[]).includes('Angel Tree Card'));
+  });
+
+  it('cannot justify a difference below ₹500', () => {
+    assert.equal(ANGEL_TREE_CARD_PRICE, 500);
+    assert.match(angelTreeCardsError(499, 1) ?? '', /500/);
+  });
+
+  it('takes the whole payment, with 1 to amount÷500 cards: ₹700 is 1 card, ₹1,200 is 1 or 2 but never 3', () => {
+    assert.equal(angelTreeCardsError(700, 1), null);
+    assert.ok(angelTreeCardsError(700, 2));
+    assert.equal(angelTreeCardsError(1200, 1), null);
+    assert.equal(angelTreeCardsError(1200, 2), null);
+    assert.ok(angelTreeCardsError(1200, 3));
+  });
+
+  it('needs a whole number of at least one card', () => {
+    for (const bad of [0, -1, 1.5, null, undefined]) assert.ok(angelTreeCardsError(1200, bad), `${bad} should be refused`);
+  });
+
+  it('counts as routine bookkeeping', () => {
+    assert.ok((ROUTINE_REMARKS as readonly string[]).includes('Angel Tree Card'));
+  });
+});
+
+describe('Unused Cover Charge', () => {
+  it('is an Excess-only remark that needs no RRN (it is what is left of an earlier payment, not a new one)', () => {
+    assert.ok((REMARKS_EXCESS as readonly string[]).includes('Unused Cover Charge'));
+    assert.ok(!(REMARKS_SHORTAGE as readonly string[]).includes('Unused Cover Charge'));
+    assert.ok((NO_RRN_REMARKS as readonly string[]).includes('Unused Cover Charge'));
+  });
+
+  it('is not routine, so the day is flagged for a second look', () => {
+    assert.ok(!(ROUTINE_REMARKS as readonly string[]).includes('Unused Cover Charge'));
+  });
+});

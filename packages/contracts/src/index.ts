@@ -418,6 +418,8 @@ export interface AddJustificationEntryRequest {
   clientName?: string | null;
   comment?: string | null;
   notes?: string | null;
+  /** "Angel Tree Card" only: cards sold, 1 to amount ÷ 500. */
+  angelTreeCards?: number | null;
 }
 
 export interface ToggleSquareOffRequest {
@@ -437,6 +439,8 @@ export interface RecordAdvanceRequest {
   notes?: string | null;
   /** The UPI tab's 12-digit RRN, when this advance was recorded from there — a real, identifiable transaction. */
   rrn?: string | null;
+  /** Ticked when the advance is a cover charge rather than an event booking. */
+  isCoverCharge?: boolean;
 }
 
 /**

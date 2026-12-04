@@ -190,6 +190,7 @@ export interface Snapshot {
       appliedAmount: number;
       balance: number;
       recordedDate: string;
+      isCoverCharge?: boolean;
     }>;
     /** This session's own newly-recorded applications only. */
     applications: Array<{
@@ -574,6 +575,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
             appliedAmount: a.originalAmount - balance,
             balance,
             recordedDate: a.recordedDate,
+            ...(a.isCoverCharge ? { isCoverCharge: true } : {}),
           };
         }),
       applications: sessionApplications.map((ap) => {

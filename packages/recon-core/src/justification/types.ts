@@ -71,6 +71,8 @@ export interface JustificationEntry {
   clientName: string | null;
   /** "Other" only. */
   comment: string | null;
+  /** "Angel Tree Card" only: how many cards the payment bought (1 to amount ÷ 500). Absent on every other remark and on older entries. */
+  angelTreeCards?: number | null;
   notes: string | null;
   /** Set when this entry's remark is "Advance Received" — the advance it created. */
   createdAdvanceId: string | null;
@@ -138,6 +140,8 @@ export interface Advance {
   /** Whoever closed it (the acting GM's email) — closure happens outside any session, so there is no `sessionId` the way an `AdvanceApplication` has one. */
   closedBy: string | null;
   closedReason: string | null;
+  /** Ticked on "Advance Received" when the advance is a cover charge, not an event booking. Absent on advances recorded before the tick box existed. */
+  isCoverCharge?: boolean;
 }
 
 export interface AdvanceApplication {

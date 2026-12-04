@@ -12,6 +12,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { SessionDTO } from '@toit/contracts';
 import { AdvanceAppliedModal } from './modals/AdvanceAppliedModal';
 import { AdvanceReceivedModal } from './modals/AdvanceReceivedModal';
+import { AngelTreeCardModal } from './modals/AngelTreeCardModal';
 import { BohAddModal } from './modals/BohAddModal';
 import { BohClearModal } from './modals/BohClearModal';
 import { EprModal } from './modals/EprModal';
@@ -81,6 +82,9 @@ export function JustificationProvider({
         <BohAddModal session={session} request={modal} onClose={close} onSaved={saved} />
       )}
       {modal?.kind === 'epr' && <EprModal session={session} request={modal} onClose={close} onSaved={saved} />}
+      {modal?.kind === 'angel-tree-card' && (
+        <AngelTreeCardModal session={session} request={modal} onClose={close} onSaved={saved} />
+      )}
       {modal?.kind === 'other' && <OtherModal session={session} request={modal} onClose={close} onSaved={saved} />}
       {modal?.kind === 'short-collection' && (
         <ShortCollectionModal session={session} request={modal} onClose={close} onSaved={saved} />

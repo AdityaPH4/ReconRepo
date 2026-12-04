@@ -34,6 +34,8 @@ export interface ExplainedItem {
   label: string;
   orderNo: string;
   rrn: string;
+  /** "Angel Tree Card" only: cards sold. */
+  angelTreeCards?: number;
 }
 
 /**
@@ -99,7 +101,7 @@ export function collectExplained(
       // directly has no diff to offset; see the `JustificationSource` doc.
       continue;
     }
-    out.push({ source: e.source, remark: e.remark, diff, targetKey: e.targetKey, entryId: e.id, label, orderNo, rrn });
+    out.push({ source: e.source, remark: e.remark, diff, targetKey: e.targetKey, entryId: e.id, label, orderNo, rrn, ...(e.angelTreeCards ? { angelTreeCards: e.angelTreeCards } : {}) });
   }
   return out;
 }

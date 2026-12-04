@@ -22,6 +22,7 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
   const [phone, setPhone] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [isCoverCharge, setIsCoverCharge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +49,7 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
         eventDate,
         notes: notes.trim() || null,
         rrn: request.rrn ?? null,
+        isCoverCharge,
       });
       onSaved(updated);
     } catch (err) {
@@ -102,6 +104,10 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
       />
       <label className="field-label">Notes</label>
       <textarea className="field-input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <label className="flex items-center gap-2 mt-3 text-body">
+        <input type="checkbox" checked={isCoverCharge} onChange={(e) => setIsCoverCharge(e.target.checked)} />
+        This is a cover charge
+      </label>
     </ModalShell>
   );
 }

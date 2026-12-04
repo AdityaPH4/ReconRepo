@@ -7,6 +7,7 @@ export type ModalKind =
   | 'boh-clear'
   | 'boh-add'
   | 'epr'
+  | 'angel-tree-card'
   | 'other'
   | 'short-collection'
   | 'tds-deducted';
@@ -57,6 +58,8 @@ export function modalKindForRemark(remark: string): ModalKind | null {
       return 'boh-clear';
     case 'Extra Payment Received':
       return 'epr';
+    case 'Angel Tree Card':
+      return 'angel-tree-card';
     case 'Short Collection':
       return 'short-collection';
     case 'Other':

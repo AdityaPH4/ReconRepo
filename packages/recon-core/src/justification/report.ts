@@ -51,13 +51,19 @@ function groupByRemark(
 const explanationRow = (x: ExplainedItem, sign: '+' | '-', color: string) =>
   `<tr><td>${esc(x.label)}</td><td>${esc(x.orderNo || '—')}</td><td class="mono">${esc(x.rrn || '—')}</td><td class=ra style="color:${color}">${sign}${fmt(Math.abs(x.diff))}</td></tr>`;
 
+/** ` · 3 cards` for an Angel Tree Card group, '' otherwise. */
+function cardsLabel(rows: readonly ExplainedItem[]): string {
+  const cards = rows.reduce((s, x) => s + (x.angelTreeCards ?? 0), 0);
+  return cards ? ` · ${cards} card${cards > 1 ? 's' : ''}` : '';
+}
+
 /** One mini-table per remark group — the grouped layout the sample report uses in place of one flat excess/shortage table. Each group's own subtotal sits in its header bar, not a table footer. */
 function explanationGroupsHtml(items: readonly ExplainedItem[], sign: '+' | '-', color: string): string {
   const groups = groupByRemark(items);
   if (!groups.length) return '<p style="color:#9ca3af;font-size:12px">None</p>';
   return groups
     .map(
-      (g) => `<div class=rg-label><span>${esc(g.remark)} (${g.rows.length} item${g.rows.length > 1 ? 's' : ''})</span><span style="color:${color}">${sign}${fmt(g.total)}</span></div>
+      (g) => `<div class=rg-label><span>${esc(g.remark)} (${g.rows.length} item${g.rows.length > 1 ? 's' : ''}${cardsLabel(g.rows)})</span><span style="color:${color}">${sign}${fmt(g.total)}</span></div>
 <table><thead><tr><th>Source</th><th>Order No</th><th>RRN</th><th class=ra>Amount</th></tr></thead>
 <tbody>${g.rows.map((x) => explanationRow(x, sign, color)).join('')}</tbody></table>`,
     )
@@ -131,7 +137,7 @@ export function buildReportHtml(snapshot: Snapshot): string {
   const advOpenRows = openAdvances
     .map(
       (a) =>
-        `<tr><td>${esc(a.custName)}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
+        `<tr><td>${esc(a.custName)}${a.isCoverCharge ? ' <span style="color:#7c3aed;font-size:11px">· Cover charge</span>' : ''}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
     )
     .join('');
   const advRepoById = new Map(snapshot.advances.repository.map((a) => [a.id, a]));

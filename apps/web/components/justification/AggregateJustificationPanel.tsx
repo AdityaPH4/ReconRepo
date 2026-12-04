@@ -390,6 +390,7 @@ export function AggregateJustificationPanel({
 }
 
 function entryDetails(e: JustificationEntryDTO): string {
+  if (e.angelTreeCards) return `${e.angelTreeCards} card${e.angelTreeCards > 1 ? 's' : ''}${e.rrn ? ` · RRN ${e.rrn}` : ''}`;
   if (e.rrn) return `RRN ${e.rrn}`;
   if (e.billNo) return `Bill: ${e.billNo}${e.reason ? ` — ${e.reason}` : ''}`;
   if (e.staffName) return `${e.staffName} (${e.empId ?? '—'})`;

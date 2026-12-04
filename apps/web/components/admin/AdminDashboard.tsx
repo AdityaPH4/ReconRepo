@@ -53,6 +53,8 @@ const BOH_BUCKET_TAG: Record<BohAgingBucket, string> = {
 const REMARK_ICON: Record<string, string> = {
   Tips: '🪙',
   'Extra Payment Received': '➕',
+  'Angel Tree Card': '🎄',
+  'Unused Cover Charge': '🎟️',
   'Short Collection': '⚠️',
   'Paid In': '⬇️',
   'Paid Out': '⬆️',

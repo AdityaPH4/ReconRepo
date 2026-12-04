@@ -16,6 +16,9 @@ export const REMARKS_EXCESS = [
   'Tips',
   'Extra Payment Received',
   'Bill on Hold Cleared',
+  'Angel Tree Card',
+  // What's left of a cover charge after it was applied: applying uses the advance's whole balance, so the unused part shows up as an excess that day.
+  'Unused Cover Charge',
   'Other',
 ] as const;
 
@@ -53,7 +56,21 @@ export const REMARKS_SHORTAGE_WITH_TDS = [...REMARKS_SHORTAGE, 'TDS Deducted'] a
  * (Short Collection, Other, TDS Deducted, Paid In/Out, Extra Payment
  * Received) colors it yellow instead, flagging it for review.
  */
-export const ROUTINE_REMARKS = ['Tips', 'Advance Received', 'Advance Applied', 'Bill on Hold Cleared'] as const;
+export const ROUTINE_REMARKS = ['Tips', 'Advance Received', 'Advance Applied', 'Bill on Hold Cleared', 'Angel Tree Card'] as const;
+
+/** An Angel Tree Card costs ₹500; a guest may pay more for one, and the whole payment counts towards the card. */
+export const ANGEL_TREE_CARD_PRICE = 500;
+
+/** Why an "Angel Tree Card" justification of `amount` for `cards` cards is refused, or null when it is fine: at least ₹500, and a whole number of cards from 1 to amount ÷ 500 (₹1,200 → 1 or 2, never 3). */
+export function angelTreeCardsError(amount: number, cards: number | null | undefined): string | null {
+  const max = Math.floor((amount + 0.005) / ANGEL_TREE_CARD_PRICE);
+  if (max < 1) return `An Angel Tree Card needs at least ₹${ANGEL_TREE_CARD_PRICE} — this difference is smaller.`;
+  if (cards == null) return 'How many Angel Tree Cards were sold?';
+  if (!Number.isInteger(cards) || cards < 1 || cards > max) {
+    return max === 1 ? `₹${amount} covers exactly 1 Angel Tree Card.` : `₹${amount} covers ${Array.from({ length: max }, (_, i) => i + 1).join(' or ')} Angel Tree Cards — not ${cards}.`;
+  }
+  return null;
+}
 
 /** Remarks that require the Bill Number / Reason fields (Cash tab only). */
 export const CASH_BILL_REMARKS = ['Paid In', 'Paid Out'] as const;
@@ -67,6 +84,7 @@ export const MODAL_REMARKS = [
   'Short Collection',
   'Other',
   'TDS Deducted',
+  'Angel Tree Card',
 ] as const;
 
 /**
@@ -75,7 +93,7 @@ export const MODAL_REMARKS = [
  * its own; whatever *was* actually collected reconciles through normal
  * transaction matching, not this form.
  */
-export const NO_RRN_REMARKS = ['Bill on Hold Cleared', 'Advance Applied', 'Short Collection', 'Other'] as const;
+export const NO_RRN_REMARKS = ['Bill on Hold Cleared', 'Advance Applied', 'Short Collection', 'Other', 'Unused Cover Charge'] as const;
 
 /** Sources a Bills-on-Hold clearance can be attributed to when opened from the BOH tab directly. */
 export const BOH_SOURCES = ['Cash', 'Static UPI', 'Pinelabs', 'MPR'] as const;

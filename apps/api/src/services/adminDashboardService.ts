@@ -145,6 +145,8 @@ function justificationText(e: JustificationEntry, session: SessionDTO, allAdvanc
       return [e.clientName, e.billNo ? `Bill ${e.billNo}` : null, e.notes].filter(Boolean).join(' — ');
     case 'Short Collection':
       return [e.staffName, e.empId ? `ID ${e.empId}` : null, e.notes].filter(Boolean).join(' — ');
+    case 'Angel Tree Card':
+      return e.angelTreeCards ? `${e.angelTreeCards} card${e.angelTreeCards > 1 ? 's' : ''}` : '';
     case 'Paid In':
     case 'Paid Out':
       return [e.billNo ? `Bill ${e.billNo}` : null, e.reason].filter(Boolean).join(' — ');

@@ -26,6 +26,7 @@ import type {
 import {
   AMOUNT_EPSILON,
   NO_RRN_REMARKS,
+  angelTreeCardsError,
   SUBMISSION_MODULES,
   advanceBalance,
   appliedApplicationIdsOf,
@@ -237,6 +238,13 @@ export function addEntry(
     }
   }
 
+  const angel = req.remark === 'Angel Tree Card';
+  if (angel) {
+    if (req.direction !== 'excess') throw new JustificationError('Angel Tree Card can only justify an excess.');
+    const problem = angelTreeCardsError(req.amount, req.angelTreeCards);
+    if (problem) throw new JustificationError(problem);
+  }
+
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, req.direction, req.amount, allItems);
 
   const entry = newEntry({
@@ -254,6 +262,7 @@ export function addEntry(
     clientName: req.clientName ?? null,
     comment: req.comment ?? null,
     notes: req.notes ?? null,
+    ...(angel ? { angelTreeCards: req.angelTreeCards } : {}),
   });
   return { ...state, entries: [...state.entries, entry] };
 }
@@ -431,6 +440,7 @@ export function recordAdvance(
     closedAt: null,
     closedBy: null,
     closedReason: null,
+    isCoverCharge: req.isCoverCharge === true,
   };
 
   const entry = newEntry({
