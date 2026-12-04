@@ -200,9 +200,9 @@ function TransactionView({
             <HdfcLinkPanel linkStmt={result.linkStmt} />
           ) : (
             <>
-              <AggregateJustificationPanel source="hdfc_link" title="HDFC Link" diff={totals.hdfcLink.diff} />
+              <AggregateJustificationPanel source="hdfc_link" title="Payment Link" diff={totals.hdfcLink.diff} />
               <AggregatePanel
-                title="HDFC Link"
+                title="Payment Link"
                 totals={totals.hdfcLink}
                 rows={result.hdfcLink}
                 note="No HDFC Payment Link report uploaded — HDFC Link uses the aggregate drawer comparison."
@@ -218,7 +218,7 @@ function TransactionView({
 
       {panel === 'swiggy' && (
         <AggregatePanel
-          title="Swiggy / Zomato"
+          title="Delivery Apps"
           rows={result.swiggy}
           showPaymentType
           extraStats={[

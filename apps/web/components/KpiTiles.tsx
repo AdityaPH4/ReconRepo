@@ -155,7 +155,7 @@ function buildTiles(session: SessionDTO): Tile[] {
   return [
     {
       id: 'pinelabs',
-      label: 'Pinelabs',
+      label: 'EDC',
       main: plOutstanding > 0 ? `${plOutstanding} need remarks` : 'All reconciled',
       note: plOutstanding > 0 ? `${plRecTotal} matched already` : `${plRecTotal} transactions`,
       stat: plOutstanding > 0 ? 'err' : 'ok',
@@ -169,7 +169,7 @@ function buildTiles(session: SessionDTO): Tile[] {
     },
     {
       id: 'upi',
-      label: 'HDFC / Kotak UPI',
+      label: 'Static UPI',
       main: nettedLabel(upiDiff, upiJustified, hasSummary),
       note: `${result.upi.length} Payment Report rows`,
       stat: directionalStat(upiResolved, leftover(upiDiff, upiJustified)),
@@ -183,14 +183,14 @@ function buildTiles(session: SessionDTO): Tile[] {
     },
     {
       id: 'hdfc_link',
-      label: 'HDFC Link',
+      label: 'Payment Link',
       main: nettedLabel(hdfcLinkDiff, linkJustified, hasSummary),
       note: `${result.hdfcLink.length} Payment Report rows`,
       stat: directionalStat(hdfcLinkResolved, leftover(hdfcLinkDiff, linkJustified)),
     },
     {
       id: 'swiggy',
-      label: 'Swiggy / Zomato',
+      label: 'Delivery Apps',
       main: `${result.swiggy.length} transactions`,
       note: fmt(totals.swiggy.prTotal),
       stat: 'neutral',
