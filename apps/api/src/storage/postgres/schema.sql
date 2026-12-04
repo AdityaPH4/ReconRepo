@@ -141,6 +141,26 @@ CREATE TABLE IF NOT EXISTS recon.mpr_day_cleared (
   PRIMARY KEY (business_date, outlet, bank, row_key)
 );
 
+-- Bank-side rows MPR could not match — Unexpected, each Ambiguous candidate,
+-- AMEX payouts with no POS sale — one per bank row (`identity`, the match
+-- engine's own), filed under its business date: the bank transaction date, or
+-- the day before for one before 05:00 IST. Written by each ingest run. `state`
+-- leaves 'open' for good when an admin resolves the row, or when one of its
+-- `settle_keys` (its RRN; AMEX: date|card|amount keys) turns up settled.
+-- Backs the 30-day strip's Unexpected counts without reading the stored runs.
+CREATE TABLE IF NOT EXISTS recon.mpr_bank_open (
+  identity TEXT PRIMARY KEY,
+  bank TEXT NOT NULL,
+  business_date TEXT NOT NULL,
+  outlet TEXT,
+  amount NUMERIC NOT NULL,
+  settle_keys TEXT[] NOT NULL,
+  state TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS mpr_bank_open_date_idx ON recon.mpr_bank_open (business_date) WHERE state = 'open';
+
 -- MPR staging: bank rows loaded from Kotak / HDFC UPI files that haven't been
 -- reconciled yet — one table per bank format. A row is filed by its own
 -- transaction date (`txn_date`, read from the row) and deleted once it is

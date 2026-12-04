@@ -13,12 +13,13 @@ import { Pool } from 'pg';
 import { emptyTotals, type ClearedRow, type DayTotals } from '@toit/mpr-core';
 import { createMemoryMprCounterStore } from '../src/storage/memoryMprCounterStore.ts';
 import { createPostgresMprCounterStore } from '../src/storage/postgres/postgresMprCounterStore.ts';
-import type { MprCounterStore } from '../src/storage/types.ts';
+import type { BankOpenRow, MprCounterStore } from '../src/storage/types.ts';
 
 const D = '2026-10-11';
 const totals = (o: Partial<DayTotals>): DayTotals => ({ ...emptyTotals(), ...o });
 const row = (o: Partial<ClearedRow> = {}): ClearedRow => ({ businessDate: D, outlet: 'BLRT', bank: 'kotak', key: 'k1#1', state: 'settled', sessionId: 's1', ...o });
 const session = (o: Record<string, unknown> = {}) => ({ sessionId: 's1', outlet: 'BLRT', businessDate: D, totals: totals({ kotak: 3, amex: 2 }), ...o });
+const bankRow = (o: Partial<BankOpenRow> = {}): BankOpenRow => ({ identity: 'KOTAK|r1', bank: 'kotak', businessDate: D, outlet: 'BLRT', amount: 500, settleKeys: ['r1'], state: 'open', ...o });
 
 function spec(name: string, make: () => Promise<MprCounterStore>) {
   describe(`${name} counter store`, () => {
@@ -142,6 +143,34 @@ function spec(name: string, make: () => Promise<MprCounterStore>) {
       assert.deepEqual([c.kotak.settled, c.kotak.mismatch], [1, 0]);
     });
 
+    it('counts open bank-side rows per day and bank — an outlet sees only its own, AMEX only under all outlets', async () => {
+      await fresh();
+      await store.upsertBankRows([
+        bankRow(),
+        bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'], outlet: null }),
+        bankRow({ identity: 'AMEX|a1', bank: 'amex', outlet: null, settleKeys: ['2026-10-11|3003'] }),
+        bankRow({ identity: 'HDFC_UPI|r3', bank: 'hdfc_upi', businessDate: '2026-10-12', outlet: 'PUNT', settleKeys: ['r3'] }),
+      ]);
+      const [all, next] = await store.openBankByDay([D, '2026-10-12'], null, []);
+      assert.deepEqual([all!.counts.kotak, all!.counts.amex, all!.counts.hdfc_upi, next!.counts.hdfc_upi], [2, 1, 0, 1]);
+      const blrt = (await store.openBankByDay([D], 'BLRT', []))[0]!.counts;
+      assert.deepEqual([blrt.kotak, blrt.amex], [1, 0]);
+      assert.equal((await store.openBankByDay([D], null, ['r1', '2026-10-11|3003']))[0]!.counts.kotak, 1); // a Bill on Hold clearing names r1
+      assert.equal((await store.openBankByDay([D], null, ['r1', '2026-10-11|3003']))[0]!.counts.amex, 0);
+    });
+
+    it('stops counting a bank-side row once resolved or settled, and never reopens it', async () => {
+      await fresh();
+      await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'] })]);
+      await store.upsertBankRows([bankRow({ state: 'resolved' })]);
+      await store.markBankSettled(['r2']);
+      assert.equal((await store.openBankByDay([D], null, []))[0]!.counts.kotak, 0);
+      await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'] })]); // a later run reports both again
+      assert.equal((await store.openBankByDay([D], null, []))[0]!.counts.kotak, 0);
+      await store.upsertBankRows([bankRow({ identity: 'KOTAK|r4', settleKeys: ['r4'], state: 'resolved' }), bankRow({ identity: 'KOTAK|r4', settleKeys: ['r4'] })]);
+      assert.equal((await store.openBankByDay([D], null, []))[0]!.counts.kotak, 0); // resolved and open copies in one batch: resolved wins
+    });
+
     it('ignores a resolution from a superseded session', async () => {
       await fresh();
       await store.applyRun([session({ sessionId: 's2' })], []);
@@ -164,7 +193,10 @@ if (url) {
     await pool.query(ddl);
   });
   after(() => pool.end());
-  spec('Postgres', async () => createPostgresMprCounterStore(pool));
+  spec('Postgres', async () => {
+    await pool.query('TRUNCATE recon.mpr_bank_open'); // `reset()` leaves it alone: a counter rebuild doesn't refill it
+    return createPostgresMprCounterStore(pool);
+  });
 } else {
   describe('Postgres counter store', () => it('skipped — set COUNTER_TEST_DATABASE_URL to a throwaway database', { skip: true }, () => {}));
 }

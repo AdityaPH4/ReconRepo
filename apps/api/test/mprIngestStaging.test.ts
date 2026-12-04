@@ -18,6 +18,7 @@ Object.assign(process.env, { MPR_START_DATE: '2026-10-01', MPR_S3_PENDING_PREFIX
 const { config } = await import('../src/config.ts');
 const { runMprIngest } = await import('../src/services/mprIngestService.ts');
 const { getMprSessionStore, getMprStagingStore, getSessionStore } = await import('../src/storage/index.ts');
+const { openBankCounts, recordResolvedRow } = await import('../src/services/mprCounterService.ts');
 assert.equal(config.sessionStore.driver, 'memory', 'refusing to run against a real database');
 assert.equal(config.objectStore.driver, 'local', 'refusing to run against a real bucket');
 
@@ -169,6 +170,48 @@ describe('runMprIngest() with staging', () => {
     assert.equal(res.staging.swept, 1);
     assert.deepEqual(await getMprStagingStore().listAll(), []);
     assert.equal((await getMprSessionStore().get(res.mprSessionId!))?.result.unexpected.length ?? 0, 0);
+  });
+
+  // The 30-day strip's Unexpected counts. Each test files its rows under a date of its own: the counter store lives for the whole file.
+  const unexpectedOn = async (date: string, outlet: string | null) => (await openBankCounts([date], outlet))[0]!.counts;
+
+  it('records an Unexpected row for the 30-day strip under its outlet, and stops counting it once an admin resolves it', async () => {
+    const s3 = new FakeS3();
+    dropKotak(s3, 22, [{ rrn: '220000000022', txnDate: '08-NOV-2026' }]);
+    for (const d of ['2026-11-07', '2026-11-08']) await submitDay(posDay(`blrt-${d}-u`, 'BLRT', d, []));
+    const res = await run(s3);
+    assert.equal(res.staging.emitted, 1);
+    assert.equal((await unexpectedOn('2026-11-08', 'BLRT')).kotak, 1);
+    assert.equal((await unexpectedOn('2026-11-08', null)).kotak, 1);
+    assert.equal((await unexpectedOn('2026-11-08', 'PUNT')).kotak, 0); // tied to BLRT's terminal only
+
+    const stored = (await getMprSessionStore().get(res.mprSessionId!))!;
+    await recordResolvedRow(stored, 'unexpected', { ...stored.result.unexpected[0]!, status: 'closed' });
+    assert.equal((await unexpectedOn('2026-11-08', null)).kotak, 0);
+  });
+
+  it('stops counting an Unexpected row once a GM records its RRN clearing a Bill on Hold', async () => {
+    const s3 = new FakeS3();
+    dropKotak(s3, 23, [{ rrn: '230000000023', txnDate: '09-NOV-2026' }]);
+    for (const d of ['2026-11-08', '2026-11-09']) await submitDay(posDay(`blrt-${d}-b`, 'BLRT', d, []));
+    assert.equal((await run(s3)).staging.emitted, 1);
+    assert.equal((await unexpectedOn('2026-11-09', 'BLRT')).kotak, 1);
+
+    const clearing = posDay('blrt-11-10-b', 'BLRT', '2026-11-10', []);
+    (clearing as unknown as { justification: unknown }).justification = {
+      entries: [{ id: 'e1', source: 'boh', targetKey: null, direction: 'excess', remark: 'Bill on Hold Cleared', amount: 500, rrn: '230000000023' }],
+    };
+    await submitDay(clearing);
+    assert.equal((await unexpectedOn('2026-11-09', 'BLRT')).kotak, 0);
+  });
+
+  it('files a bank payment made before 05:00 IST under the previous business day', async () => {
+    const s3 = new FakeS3();
+    dropHdfc(s3, 24, [{ rrn: '240000000024', amount: 700, txn: '12-NOV-2026 03:10:00' }]);
+    for (const d of ['2026-11-11', '2026-11-12']) await submitDay(posDay(`blrt-${d}-c`, 'BLRT', d, [], 'HDFC'));
+    assert.equal((await run(s3)).staging.emitted, 1);
+    assert.equal((await unexpectedOn('2026-11-11', 'BLRT')).hdfc_upi, 1);
+    assert.equal((await unexpectedOn('2026-11-12', 'BLRT')).hdfc_upi, 0);
   });
 
   it('adds nothing when a file whose rows already settled is sent again', async () => {
@@ -342,5 +385,7 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(await getMprStagingStore().listAll(), []);
     const amex = (await getMprSessionStore().get(emit.mprSessionId!))!.result.amexResults;
     assert.deepEqual(amex.map((a) => [a._match, a.cardLast4, a.mprRow?.amount]), [['unexpected', '3003', 999]]);
+    assert.equal((await unexpectedOn('2026-11-16', null)).amex, 1);
+    assert.equal((await unexpectedOn('2026-11-16', 'BLRT')).amex, 0); // AMEX names no outlet: it counts under All outlets only
   });
 });

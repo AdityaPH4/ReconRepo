@@ -32,7 +32,7 @@ import multer from 'multer';
 import { config } from '../config.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { BadMprRequestError, enrichMprMatchResult, runMprReconciliation } from '../services/mprService.js';
-import { recordResolvedRow } from '../services/mprCounterService.js';
+import { openBankCounts, recordResolvedRow } from '../services/mprCounterService.js';
 import { buildDaySession } from '../services/mprDayView.js';
 import { getMprCounterStore, getMprSessionStore, getSessionStore } from '../storage/index.js';
 import type { MprDayRows } from '../storage/types.js';
@@ -158,7 +158,15 @@ mprSessionsRouter.get('/range-counters', requireAdmin, async (req, res, next) =>
   try {
     const outlet = typeof req.query.outlet === 'string' && req.query.outlet !== 'ALL' ? req.query.outlet : null;
     const dates = Array.from({ length: 30 }, (_, i) => todayIsoIST(new Date(Date.now() - i * 86_400_000)));
-    const body: MprRangeCountersDTO = { days: await getMprCounterStore().rangeByBank(dates, outlet) };
+    const [days, unexpected] = await Promise.all([
+      getMprCounterStore().rangeByBank(dates, outlet),
+      // Only ever adds to the strip — if the table isn't there yet or the read fails, cleared/total still show.
+      openBankCounts(dates, outlet).catch((err) => {
+        console.error('[mpr-counters] open bank rows unavailable:', err);
+        return null;
+      }),
+    ]);
+    const body: MprRangeCountersDTO = { days: days.map((d, i) => (unexpected ? { ...d, unexpected: unexpected[i]!.counts } : d)) };
     res.json(body);
   } catch (err) {
     next(err);

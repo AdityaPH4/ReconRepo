@@ -685,6 +685,8 @@ export interface MprRangeCountersDTO {
   days: Array<{
     date: string;
     counts: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', { total: number; cleared: number }>;
+    /** Open bank-side rows MPR could not match (Unexpected, Ambiguous, AMEX with no POS sale), filed by bank business date. With an outlet, only rows tied to it — AMEX never is. Absent when they couldn't be read. */
+    unexpected?: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', number>;
   }>;
 }
 

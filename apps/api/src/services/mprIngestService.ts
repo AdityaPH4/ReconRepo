@@ -66,7 +66,7 @@ import { OUTLET_CODES } from '@toit/recon-core';
 import { config } from '../config.js';
 import { tryIngestLock } from '../storage/ingestLock.js';
 import { autoClearBohFromNoRrn } from './bohMprAutoClear.js';
-import { applyRunToCounters } from './mprCounterService.js';
+import { applyRunToCounters, recordBankRows } from './mprCounterService.js';
 import { enrichMprMatchResult, runMprReconciliation, type MprInputFile, type MprSnapshotInput } from './mprService.js';
 import { missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toStagedRows, type PartitionContext } from './mprStaging.js';
 import { loadReconciledDay, loadRecentSettledKeys, mergeReconciledItems, saveReconciledDay } from './reconciledStore.js';
@@ -348,6 +348,8 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   // Per-day counters: each ingested session's totals (from its JSON) and the transactions this run cleared. Only the sessions that were folded in without error.
   const ingestedIds = new Set(outcome.jsonFiles.filter((f) => f.sourceSessionId && !f.error).map((f) => f.sourceSessionId!));
   await applyRunToCounters(pendingSessions.filter((s) => ingestedIds.has(s.meta.id)), mprSession.result);
+  // The bank rows nothing matched, for the 30-day strip's Unexpected counts.
+  await recordBankRows(mprSession.result, recentSettledKeys);
 
   // Only after the MprSessionDTO is durably persisted — a "No RRN" row can
   // never be matched by any future bank file either, so if it lines up with

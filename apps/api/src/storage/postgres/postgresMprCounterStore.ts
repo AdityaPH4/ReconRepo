@@ -5,7 +5,7 @@
 
 import { COUNTER_BANKS, STATE_RANK, emptyCounter, type BankCounter, type ClearedRow, type ClearState, type CounterBank } from '@toit/mpr-core';
 import type { Pool } from 'pg';
-import type { MprCounterStore } from '../types.js';
+import type { BankOpenRow, MprCounterStore } from '../types.js';
 
 /** Rows per INSERT — keeps a full rebuild's statements a sane size. */
 const CHUNK = 5000;
@@ -183,6 +183,41 @@ export function createPostgresMprCounterStore(pool: Pool): MprCounterStore {
 
     async reset() {
       await pool.query(`TRUNCATE recon.mpr_day_totals, recon.mpr_day_cleared`);
+    },
+
+    async upsertBankRows(rows) {
+      // One statement can't touch the same row twice: one per identity, a closed state over an open one.
+      const best = new Map<string, BankOpenRow>();
+      for (const r of rows) if (!best.has(r.identity) || best.get(r.identity)!.state === 'open') best.set(r.identity, r);
+      const all = [...best.values()];
+      for (let i = 0; i < all.length; i += CHUNK) {
+        await pool.query(
+          `INSERT INTO recon.mpr_bank_open AS e (identity, bank, business_date, outlet, amount, settle_keys, state)
+           SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(identity text, bank text, "businessDate" text, outlet text, amount numeric, "settleKeys" text[], state text)
+           ON CONFLICT (identity) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
+             WHERE e.state = 'open' AND EXCLUDED.state <> 'open'`,
+          [JSON.stringify(all.slice(i, i + CHUNK))],
+        );
+      }
+    },
+
+    async markBankSettled(keys) {
+      if (!keys.length) return;
+      await pool.query(`UPDATE recon.mpr_bank_open SET state = 'settled', updated_at = now() WHERE state = 'open' AND settle_keys && $1::text[]`, [keys]);
+    },
+
+    async openBankByDay(dates, outlet, excludeKeys) {
+      const { rows } = await pool.query<{ d: string; bank: CounterBank; n: number }>(
+        `SELECT business_date AS d, bank, count(*)::int AS n FROM recon.mpr_bank_open
+         WHERE state = 'open' AND business_date = ANY($1) AND ($2::text IS NULL OR outlet = $2) AND NOT (settle_keys && $3::text[])
+         GROUP BY 1, 2`,
+        [dates, outlet, excludeKeys],
+      );
+      return dates.map((date) => {
+        const counts = Object.fromEntries(COUNTER_BANKS.map((b) => [b, 0])) as Record<CounterBank, number>;
+        for (const r of rows) if (r.d === date) counts[r.bank] = r.n;
+        return { date, counts };
+      });
     },
   };
 }

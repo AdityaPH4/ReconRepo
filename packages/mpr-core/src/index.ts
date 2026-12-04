@@ -71,4 +71,4 @@ export { parseAmexCSV } from './parsers/amexCsv.js';
 
 export { runMatch } from './engine/match.js';
 export { buildExportRows, rowsToCsv } from './engine/csvExport.js';
-export { amexItemKey, amexSettledKeys, applyReconciledAccumulator, isAmexBankRowSettled, type ReconcileRetryOutcome } from './engine/reconcileRetry.js';
+export { amexBankRowKeys, amexItemKey, amexSettledKeys, applyReconciledAccumulator, isAmexBankRowSettled, type ReconcileRetryOutcome } from './engine/reconcileRetry.js';

@@ -287,6 +287,21 @@ export interface DayCounterSession {
   totals: DayTotals;
 }
 
+/** A bank-side row MPR could not match — Unexpected, an Ambiguous candidate, or an AMEX payout with no POS sale (`recon.mpr_bank_open`). */
+export interface BankOpenRow {
+  /** The match engine's identity of the bank row (`unexpectedIdentity` / `rowIdentity` / `amexIdentity`). */
+  identity: string;
+  bank: CounterBank;
+  /** The bank transaction date — the day before for one before 05:00 IST. */
+  businessDate: string;
+  /** The outlet the row's terminal belongs to; null when unknown (always for AMEX and Ambiguous rows). */
+  outlet: string | null;
+  amount: number;
+  /** Settled keys that account for the row: its RRN, or an AMEX row's `amexBankRowKeys`. */
+  settleKeys: string[];
+  state: 'open' | 'resolved' | 'settled';
+}
+
 export interface MprCounterStore {
   readonly driver: 'memory' | 'postgres';
   /**
@@ -309,4 +324,10 @@ export interface MprCounterStore {
   openTotal(): Promise<number | null>;
   /** Empties both tables — only for a full rebuild. */
   reset(): Promise<void>;
+  /** Records bank-side rows by identity; a row already resolved or settled keeps that state. */
+  upsertBankRows(rows: BankOpenRow[]): Promise<void>;
+  /** Open bank-side rows that any of `keys` accounts for are settled. */
+  markBankSettled(keys: string[]): Promise<void>;
+  /** Open bank-side rows per date and bank — with an outlet, only rows tied to it — leaving out rows any of `excludeKeys` accounts for. */
+  openBankByDay(dates: string[], outlet: string | null, excludeKeys: string[]): Promise<Array<{ date: string; counts: Record<CounterBank, number> }>>;
 }

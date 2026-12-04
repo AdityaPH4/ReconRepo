@@ -80,10 +80,15 @@ export function amexSettledKeys(date: string | null | undefined, card: string, a
   return txnAt ? [`${base}@${txnAt}`, `${base}@*`] : [base];
 }
 
-/** Whether a bank-only AMEX row is one already recorded under `amexSettledKeys` — or under a bare `date|card`, which older accumulator items are recorded as (see `loadRecentSettledKeys`). */
-export function isAmexBankRowSettled(keys: ReadonlySet<string>, date: string | null | undefined, card: string, amount: number, txnAt: string | null | undefined): boolean {
+/** The keys a bank-only AMEX row is looked up under: those `amexSettledKeys` records, or a bare `date|card`, which older accumulator items are recorded as (see `loadRecentSettledKeys`). */
+export function amexBankRowKeys(date: string | null | undefined, card: string, amount: number, txnAt: string | null | undefined): string[] {
   const base = `${date}|${card}|${amount}`;
-  return keys.has(`${date}|${card}`) || keys.has(base) || keys.has(txnAt ? `${base}@${txnAt}` : `${base}@*`);
+  return [`${date}|${card}`, base, txnAt ? `${base}@${txnAt}` : `${base}@*`];
+}
+
+/** Whether a bank-only AMEX row is one already recorded as settled — see `amexBankRowKeys`. */
+export function isAmexBankRowSettled(keys: ReadonlySet<string>, date: string | null | undefined, card: string, amount: number, txnAt: string | null | undefined): boolean {
+  return amexBankRowKeys(date, card, amount, txnAt).some((k) => keys.has(k));
 }
 
 function pushItem(byDate: Map<string, ReconciledItem[]>, businessDate: string, item: ReconciledItem): void {

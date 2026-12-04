@@ -32,7 +32,7 @@ export const unexpectedIdentity = (u: Pick<UnexpectedMprRow, '_source' | 'rrn' |
   `${u._source}|${u.rrn}|${u.mprAmount}|${u.mprTxnDate}|${u.mprDate}`;
 
 /** `yyyy-mm-dd` that is a real calendar day, else null — `2026-16-11` (a `11/16/2026` read as d/m/y) must not reach date arithmetic, which throws. */
-function readableDate(s: string | null | undefined): string | null {
+export function readableDate(s: string | null | undefined): string | null {
   if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
   const d = new Date(`${s}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? null : s;

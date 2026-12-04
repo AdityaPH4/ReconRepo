@@ -4,7 +4,7 @@
  */
 
 import { COUNTER_BANKS, STATE_RANK, emptyCounter, type BankCounter, type ClearedRow, type CounterBank } from '@toit/mpr-core';
-import type { MprCounterStore } from './types.js';
+import type { BankOpenRow, MprCounterStore } from './types.js';
 
 const occurrenceBase = (key: string) => key.replace(/#\d+$/, '');
 
@@ -14,6 +14,8 @@ export function createMemoryMprCounterStore(): MprCounterStore {
   /** `${date}|${outlet}|${bank}|${key}` → the cleared row. */
   const cleared = new Map<string, ClearedRow>();
   const cellKey = (r: { businessDate: string; outlet: string; bank: string }) => `${r.businessDate}|${r.outlet}|${r.bank}`;
+  /** identity → the bank-side row. */
+  const bankRows = new Map<string, BankOpenRow>();
 
   function upsert(rows: ClearedRow[]) {
     for (const r of rows) {
@@ -114,6 +116,30 @@ export function createMemoryMprCounterStore(): MprCounterStore {
     async reset() {
       totals.clear();
       cleared.clear();
+    },
+
+    async upsertBankRows(rows) {
+      for (const r of rows) {
+        const e = bankRows.get(r.identity);
+        if (!e) bankRows.set(r.identity, { ...r });
+        else if (e.state === 'open') e.state = r.state;
+      }
+    },
+
+    async markBankSettled(keys) {
+      const k = new Set(keys);
+      for (const r of bankRows.values()) if (r.state === 'open' && r.settleKeys.some((x) => k.has(x))) r.state = 'settled';
+    },
+
+    async openBankByDay(dates, outlet, excludeKeys) {
+      const excluded = new Set(excludeKeys);
+      return dates.map((date) => {
+        const counts = Object.fromEntries(COUNTER_BANKS.map((b) => [b, 0])) as Record<CounterBank, number>;
+        for (const r of bankRows.values()) {
+          if (r.state === 'open' && r.businessDate === date && (!outlet || r.outlet === outlet) && !r.settleKeys.some((k) => excluded.has(k))) counts[r.bank]++;
+        }
+        return { date, counts };
+      });
     },
   };
 }
