@@ -205,13 +205,13 @@ describe('runMprIngest() with staging', () => {
     assert.equal((await unexpectedOn('2026-11-09', 'BLRT')).kotak, 0);
   });
 
-  it('files a bank payment made before 05:00 IST under the previous business day', async () => {
+  it('files a bank payment under its own calendar date, as the day view does, even one made before 05:00 IST', async () => {
     const s3 = new FakeS3();
     dropHdfc(s3, 24, [{ rrn: '240000000024', amount: 700, txn: '12-NOV-2026 03:10:00' }]);
     for (const d of ['2026-11-11', '2026-11-12']) await submitDay(posDay(`blrt-${d}-c`, 'BLRT', d, [], 'HDFC'));
     assert.equal((await run(s3)).staging.emitted, 1);
-    assert.equal((await unexpectedOn('2026-11-11', 'BLRT')).hdfc_upi, 1);
-    assert.equal((await unexpectedOn('2026-11-12', 'BLRT')).hdfc_upi, 0);
+    assert.equal((await unexpectedOn('2026-11-12', 'BLRT')).hdfc_upi, 1);
+    assert.equal((await unexpectedOn('2026-11-11', 'BLRT')).hdfc_upi, 0);
   });
 
   it('adds nothing when a file whose rows already settled is sent again', async () => {

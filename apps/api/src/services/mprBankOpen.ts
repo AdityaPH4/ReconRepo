@@ -9,7 +9,6 @@
 import type { MprMatchResultDTO } from '@toit/contracts';
 import { amexBankRowKeys, amexSettledKeys, normDate, type AdapterKey, type CounterBank } from '@toit/mpr-core';
 import type { BankOpenRow } from '../storage/types.js';
-import { addDays } from './mailFetchLedger.js';
 import { amexIdentity, readableDate, rowIdentity, unexpectedIdentity } from './mprStaging.js';
 
 /** Which counter family a bank file's rows count under — the strip folds the HDFC ones into one column. */
@@ -18,17 +17,9 @@ const FAMILY: Record<AdapterKey, CounterBank> = { AMEX: 'amex', KOTAK: 'kotak', 
 type BankSide = Pick<MprMatchResultDTO, 'unexpected' | 'ambiguous' | 'amexResults'>;
 type SettledSide = Pick<MprMatchResultDTO, 'settled' | 'upiResults' | 'amexResults'>;
 
-/** A bank transaction's business date: its own date, or the day before when timed before 05:00 IST (the business day runs 05:00–04:59, see `buildWin`). A date with no time keeps its date. */
+/** The day a bank row is counted under: its own calendar date, the same day the MPR day view files it under, so a strip cell and the day it opens agree. */
 export function bankBusinessDate(raw: string | null | undefined): string | null {
-  const day = readableDate(normDate(raw));
-  if (!day) return null;
-  const t = String(raw).match(/[\sT](\d{1,2}):\d{2}(?::\d{2})?\s*(AM|PM)?/i);
-  if (!t) return day;
-  let h = +t[1]!;
-  const ap = t[2]?.toUpperCase();
-  if (ap === 'PM' && h < 12) h += 12;
-  if (ap === 'AM' && h === 12) h = 0;
-  return h < 5 ? addDays(day, -1) : day;
+  return readableDate(normDate(raw));
 }
 
 /** The keys a result's settled bank rows are known by — the same set `listDayRows` builds as `settledKeys`. */
