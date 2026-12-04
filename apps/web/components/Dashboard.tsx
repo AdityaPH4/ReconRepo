@@ -8,6 +8,7 @@
 
 import type { BohAgingBucket, DashboardBohAgingRowDTO, DashboardDTO, DashboardTipsPeriodDTO } from '@toit/contracts';
 import { fmt, fmtDate, fmtEventDate } from '@toit/recon-core/display';
+import { overdueSubmissionDays } from '@toit/recon-core';
 import { useEffect, useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ModalShell } from '@/components/justification/ModalShell';
@@ -106,6 +107,7 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
   }
 
   const { todayStatus, tipsMonth, openAdvances } = dashboard;
+  const overdue = overdueSubmissionDays([...dashboard.submissions.previousMonthDays, ...dashboard.submissions.days], dashboard.today);
 
   return (
     <div className="mb-6">
@@ -117,6 +119,18 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
             : `${dashboard.outlet} — no reconciliation run for ${dashboard.today} yet.`}
         </span>
       </div>
+
+      {overdue.length > 0 && (
+        <div className="alert alert-warn mb-4">
+          <span>⚠</span>
+          <span>
+            <strong>
+              {overdue.length} day{overdue.length > 1 ? 's' : ''} pending for more than 7 days:
+            </strong>{' '}
+            {overdue.map((d) => `${fmtEventDate(d.date)}${d.status === 'orange' ? ' (partly submitted)' : ''}`).join(', ')}
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="panel">
