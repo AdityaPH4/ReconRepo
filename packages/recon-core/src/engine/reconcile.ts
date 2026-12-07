@@ -73,17 +73,14 @@ export function reconcile(input: ReconcileInput): ReconResult {
   }
 
   // ── Optional: transaction-level HDFC Payment Link ───────────────────────
-  // Runs only when a Payment Link report was uploaded. Matched by ARN —
-  // the Payment Report's own `rrn` already carries it for a Payment Link
-  // transaction (same column every other payment method's RRN comes from),
-  // exactly the same shape as the HDFC Static UPI match just above. No
-  // padding/aliasing needed, unlike the Layer-2 MPR feed's own Merchant
-  // Order ID convention (`hdfcLinkSettlementLedger()`), which is unrelated.
+  // Runs only when a Payment Link report was uploaded. The POS records the
+  // SG Txn ID (dashes dropped) in a Payment Link row's Auth Code, so that is
+  // the key fed to the shared matcher; the statement's `rrn` is already the
+  // SG Txn ID's digits (`parsers/hdfcPaymentLink.ts`).
   let linkStmt: MatchResult<never> | ReconResult['linkStmt'] = null;
   if (linkStmtRows && linkStmtRows.length) {
-    if (byTab.hdfc_link.length || linkStmtRows.length) {
-      linkStmt = matchTransactionLevel(byTab.hdfc_link, linkStmtRows);
-    }
+    const bySgTxnId = (r: PRRow): PRRow => ({ ...r, rrn: r.authCode.replace(/\D/g, '') });
+    linkStmt = matchTransactionLevel(byTab.hdfc_link.map(bySgTxnId), linkStmtRows);
   }
 
   // ── Optional: transaction-level Digitory ────────────────────────────────

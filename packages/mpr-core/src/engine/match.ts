@@ -20,6 +20,7 @@ import type {
   MatchInput,
   MatchResult,
   MprRow,
+  PendingRow,
   TaggedUpiJustification,
   TaggedUpiTransaction,
   UpiResult,
@@ -101,19 +102,20 @@ export function runMatch(input: MatchInput): MatchResult {
   const usedMPRRRNs = new Set<string>();
   const usedHdfcUpiIdxs = new Set<number>();
 
-  // ── Primary RRN match — Kotak / Pinelabs / HDFC-terminal ──────────────
+  // ── Primary RRN match — Kotak / Pinelabs / HDFC-terminal / HDFC Link ──
   for (const row of sessions) {
     if (row.acquirer === 'AMEX') continue;
-    if (!row.rrn || row.rrn === '000000000000') {
+    const key = ledgerKey(row);
+    if (!key || key === '000000000000') {
       result.pending.push({ ...row, _reason: 'No RRN' });
       continue;
     }
-    const mpr = mprByRRN.get(row.rrn);
+    const mpr = mprByRRN.get(key);
     if (!mpr) {
       result.pending.push({ ...row, _reason: 'Not in MPR' });
       continue;
     }
-    usedMPRRRNs.add(row.rrn);
+    usedMPRRRNs.add(key);
     const diff = (row.plAmount || 0) - (mpr.grossAmount || 0);
     if (Math.abs(diff) < AMOUNT_EPSILON) {
       result.settled.push({ ...row, mpr, _diff: diff });
@@ -121,6 +123,8 @@ export function runMatch(input: MatchInput): MatchResult {
       result.amountMismatch.push({ ...row, mpr, _diff: diff });
     }
   }
+
+  runLinkAmountTimeMatch(mprByRRN, usedMPRRRNs, result);
 
   // ── Unexpected Kotak/Pinelabs MPR credits ─────────────────────────────
   // **Fix over legacy**: `results.unexpected` is only ever populated from
@@ -153,6 +157,67 @@ export function runMatch(input: MatchInput): MatchResult {
   runUpiMatch(upiPRRows, upiJustifications, mprHdfcUpi, usedHdfcUpiIdxs, usedMPRRRNs, result);
 
   return result;
+}
+
+/**
+ * The key a ledger row is looked up by. An HDFC Payment Link row's POS Auth
+ * Code holds the SG Txn ID without its dashes — the `HDFC_LINK` file's key
+ * (`adapters.ts`) — so it is read from there, padded the same way `normRRN`
+ * pads the file's side. Read here rather than in the snapshot so sessions
+ * whose stored ledger still carries the old padded order number match too;
+ * a row without an Auth Code keeps its `rrn`.
+ */
+function ledgerKey(row: MatchInput['sessions'][number]): string {
+  const code = (row.authCode ?? '').replace(/\D/g, '');
+  return row.acquirer === 'HDFC_LINK' && code ? normRRN(code)! : row.rrn;
+}
+
+/**
+ * HDFC Payment Link rows the key pass left pending, paired with still-unused
+ * `HDFC_LINK` bank rows on amount (±₹0.50) and transaction time (±1h) — the
+ * Static UPI "Pass 2" rule. Closest time wins, and only when it is unique
+ * both ways: a ledger row with two equally close candidates, or a bank row
+ * that is the closest for two ledger rows, is left as it was.
+ */
+function runLinkAmountTimeMatch(mprByRRN: Map<string, MprRow>, usedMPRRRNs: Set<string>, result: MatchResult): void {
+  const bank = [...mprByRRN].filter(([rrn, m]) => m._source === 'HDFC_LINK' && !usedMPRRRNs.has(rrn));
+  const ledger = result.pending.filter((r) => r.acquirer === 'HDFC_LINK');
+  if (!bank.length || !ledger.length) return;
+
+  const ms = (raw: string | null | undefined) => parseTxnTimestamp(raw)?.getTime() ?? NaN;
+  const ledgerAt = ledger.map((l) => ms(l.plDate));
+  const bankAt = bank.map(([, m]) => ms(m.txnDateRaw || m.txnDate));
+  /** Seconds between ledger row `li` and bank row `bi`, or null when amount or time rule them out. */
+  const secs = (li: number, bi: number): number | null => {
+    if (Math.abs((ledger[li]!.plAmount || 0) - (bank[bi]![1].grossAmount || 0)) >= AMOUNT_EPSILON) return null;
+    const d = Math.abs(ledgerAt[li]! - bankAt[bi]!) / 1000;
+    return d <= UPI_DATE_WINDOW_SEC ? d : null; // NaN (an unreadable time) fails this too
+  };
+  /** Index of the single closest candidate, or -1 when there is none or a tie. */
+  const closest = (n: number, dist: (i: number) => number | null): { i: number; d: number } => {
+    let best = { i: -1, d: Infinity };
+    let tie = false;
+    for (let i = 0; i < n; i++) {
+      const d = dist(i);
+      if (d === null || d > best.d) continue;
+      tie = d === best.d;
+      best = { i, d };
+    }
+    return tie ? { i: -1, d: Infinity } : best;
+  };
+
+  const matched = new Set<PendingRow>();
+  ledger.forEach((l, li) => {
+    const b = closest(bank.length, (bi) => secs(li, bi));
+    if (b.i < 0 || closest(ledger.length, (lj) => secs(lj, b.i)).i !== li) return;
+    const [rrn, mpr] = bank[b.i]!;
+    usedMPRRRNs.add(rrn);
+    matched.add(l);
+    const row: Partial<PendingRow> = { ...l };
+    delete row._reason; // settled now, no longer pending for a reason
+    result.settled.push({ ...(row as PendingRow), mpr, _diff: (l.plAmount || 0) - (mpr.grossAmount || 0), _matchBy: 'Amount + Time', _timeDiffSec: Math.round(b.d) });
+  });
+  if (matched.size) result.pending = result.pending.filter((r) => !matched.has(r));
 }
 
 /** `null` once either half of the key is missing — such a row can never be joined. */

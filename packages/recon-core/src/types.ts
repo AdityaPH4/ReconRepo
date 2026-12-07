@@ -130,14 +130,15 @@ export interface HdfcStatementParse {
 
 /**
  * One row of the HDFC Payment Link reconciliation report — see
- * `parsers/hdfcPaymentLink.ts`. Matched against the Payment Report by ARN
- * (`rrn` here, same field name `matchTransactionLevel()` already expects
- * from every other terminal-like source) — the genuine bank-assigned
- * reference, same join shape as HDFC Static UPI's own RRN match.
- * `merchantOrderId` is carried separately, display-only.
+ * `parsers/hdfcPaymentLink.ts`. Matched against the Payment Report's Auth
+ * Code by SG Txn ID, digits only (`rrn` here, same field name
+ * `matchTransactionLevel()` already expects from every other terminal-like
+ * source). `arn` and `merchantOrderId` are display-only.
  */
 export interface PaymentLinkRow {
   rrn: string;
+  /** Absent on sessions reconciled before SG Txn ID became the key (their `rrn` was the ARN). */
+  arn?: string;
   merchantOrderId: string;
   amount: number;
   netAmount: number;
@@ -274,14 +275,14 @@ export interface ReconResult {
   pinelabs: PinelabsResult;
   /** Transaction-level Static UPI match; `null` when no HDFC statement was supplied. */
   upiHdfc: MatchResult<HdfcStatementRow> | null;
-  /** Transaction-level HDFC Payment Link match, by ARN; `null` when no Payment Link report was supplied. */
+  /** Transaction-level HDFC Payment Link match, POS Auth Code ↔ SG Txn ID; `null` when no Payment Link report was supplied. */
   linkStmt: MatchResult<PaymentLinkRow> | null;
   swiggy: PRRow[];
   cash: PRRow[];
   upi: PRRow[];
   bills: PRRow[];
   bank: PRRow[];
-  /** Advances collected via an HDFC payment link — matched by order number, not RRN, against its own settlement file. See `hdfcLinkSettlementLedger()`. */
+  /** Advances collected via an HDFC payment link — matched by Auth Code (= SG Txn ID), not RRN, against its own settlement file. See `hdfcLinkSettlementLedger()`. */
   hdfcLink: PRRow[];
   /**
    * Digitory (`PAYMENT_GATEWAY`) Payment Report rows, and their transaction-level match against an uploaded Digitory

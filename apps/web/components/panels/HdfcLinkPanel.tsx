@@ -2,12 +2,11 @@
 
 /**
  * HDFC Payment Link — transaction-level reconciliation.
- * Mirrors `HdfcUpiPanel.tsx` exactly, but keyed by ARN (Acquirer Reference
- * Number) rather than a UPI RRN — see
+ * Mirrors `HdfcUpiPanel.tsx` exactly, but keyed by SG Txn ID (POS Auth
+ * Code ↔ the report's SG Txn ID, digits only) rather than a UPI RRN — see
  * `packages/recon-core/src/parsers/hdfcPaymentLink.ts`'s own doc comment.
- * Displayed as "ARN" throughout this panel, not "RRN", even though the
- * underlying field/type is still named `rrn` (the generic join-key name
- * every `MatchResult<T>` source uses). Only rendered when a Payment Link
+ * Displayed as "SG Txn ID", even though the underlying field is still named
+ * `rrn` (the generic join-key name every `MatchResult<T>` source uses). Only rendered when a Payment Link
  * report was uploaded (`linkStmt` non-null) — otherwise HDFC Link stays
  * entirely on the aggregate drawer-comparison flow
  * (`AggregateJustificationPanel`), shown instead of this panel, not
@@ -83,7 +82,7 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: Jsonified<MatchResult<Pa
       termRows={linkStmt.onlyTerm.map((x) => ({ orderNo: x.merchantOrderId || '—', date: x.dateRaw }))}
       scheme={{
         source: 'hdfc_link_stmt',
-        key: 'ARN',
+        key: 'SG Txn ID',
         other: 'Statement',
         buildItems: buildHdfcLinkItems,
         completeness: hdfcLinkCompleteness,

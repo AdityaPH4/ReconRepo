@@ -245,12 +245,14 @@ describe('parseMprFile() — HDFC Link', () => {
     assert.equal(parsed.source, 'HDFC_LINK');
     assert.equal(parsed.error, undefined);
     assert.equal(parsed.rows.length, 1);
-    // The Merchant Order ID is aliased into `rrn` — it's the join key against
-    // Layer 1, not a bank RRN, and gets the same 12-digit left-pad `normRRN`
-    // applies to every adapter's rrn column (`snapshot.ts`'s
-    // `hdfcLinkSettlementLedger()` pads Layer 1's own `orderNo` the same way).
-    assert.equal((parsed.rows[0] as { rrn: string }).rrn, '000000000003');
-    assert.equal((parsed.rows[0] as { grossAmount: number }).grossAmount, 40000);
+    // The SG Txn ID, digits only, is the join key (the POS Auth Code holds
+    // it that way) — padded to 12 like every adapter's rrn column.
+    const row = parsed.rows[0] as { rrn: string; grossAmount: number; txnDate: string | null; txnDateRaw: string | null };
+    assert.equal(row.rrn, '077734000031');
+    assert.equal(row.grossAmount, 40000);
+    // Kept as written, not turned into an Excel serial number — the amount + time fallback reads it.
+    assert.equal(row.txnDate, '2026-09-17');
+    assert.equal(row.txnDateRaw, '2026-09-17 12:41:33');
   });
 
   it('still resolves a genuine AMEX .csv to AMEX when no filename hint is given either', () => {
@@ -320,7 +322,7 @@ describe('runMatch() — primary RRN match', () => {
     assert.equal(result.amountMismatch[0]!._diff, 50);
   });
 
-  it('settles an HDFC Link row keyed by order number instead of a bank RRN — Layer 1 puts orderNo in `rrn`, the adapter aliases Merchant Order ID into `rrn` too', () => {
+  it('settles an HDFC Link row with no Auth Code by its own `rrn` (the padded order number)', () => {
     const result = runMatch(
       emptyInput({
         sessions: [ledgerRow({ rrn: '00003', acquirer: 'HDFC_LINK', plAmount: 40000 })],
@@ -413,6 +415,114 @@ describe('runMatch() — primary RRN match', () => {
 function amexMprRow(overrides: Partial<{ txnDate: string | null; txnAt: string | null; cardLast4: string; amount: number; settlementDate: string | null; _file: string }> = {}) {
   return { txnDate: '2026-09-27', cardLast4: '3000', amount: 3781, settlementDate: '2026-09-29', _file: 'amex.csv', ...overrides };
 }
+
+describe('runMatch() — HDFC Payment Link', () => {
+  const linkFile = (rows: Array<Record<string, unknown>>) => ({
+    source: 'HDFC_LINK' as const,
+    matchStrategy: 'rrn' as const,
+    rows: rows.map((r) => mprRow({ _source: 'HDFC_LINK', _file: 'link.csv', ...r })),
+    filename: 'link.csv',
+  });
+  const linkLedger = (o: Partial<TaggedLedgerRow> = {}) =>
+    ledgerRow({ acquirer: 'HDFC_LINK', rrn: '000011050089', authCode: '', plAmount: 10000, plDate: '14-Oct-2026 19:40:00', posOrderNo: '11050089', ...o });
+  const bankRow = (o: Record<string, unknown> = {}) => ({ rrn: '077734000099', grossAmount: 10000, txnDateRaw: '2026-10-14 19:38:55', txnDate: '2026-10-14', ...o });
+
+  it('matches by POS Auth Code ↔ SG Txn ID — a new-style and an old-style (padded order number in `rrn`) ledger row alike', () => {
+    const parsed = parseMprFile(
+      'hdfc_link.csv',
+      Buffer.from(
+        [
+          'SG MID,Merchant Order ID,SG Txn ID,SG Refund ID,Txn Date,Settlement Date,Txn Amount,Auth Code,ARN',
+          '77734,00007,77734-00007-1,,2026-10-14 19:38:55,2026-10-15 00:00:00,10000,254777,74332746288628707643428',
+          '77734,00008,77734-00008-1,,2026-10-14 20:00:00,2026-10-15 00:00:00,500,254778,74332746288628707643429',
+        ].join('\n'),
+        'utf8',
+      ),
+      'HDFC_LINK',
+    );
+    const result = runMatch(
+      emptyInput({
+        sessions: [
+          linkLedger({ rrn: '77734000071', authCode: '77734000071' }),
+          linkLedger({ rrn: '000011050090', authCode: '77734000081', posOrderNo: '11050090', plAmount: 500 }),
+        ],
+        mprParsed: [parsed],
+      }),
+    );
+    assert.equal(result.settled.length, 2);
+    assert.deepEqual(result.settled.map((r) => [r.posOrderNo, r.mpr.rrn, r._matchBy]), [
+      ['11050089', '077734000071', undefined],
+      ['11050090', '077734000081', undefined],
+    ]);
+    // The ledger row keeps its own `rrn` — the day view and retry keys are built from it.
+    assert.equal(result.settled[1]!.rrn, '000011050090');
+    assert.equal(result.pending.length + result.unexpected.length, 0);
+  });
+
+  it('falls back to amount + transaction time (±1h) when no key matches, and marks the row', () => {
+    const result = runMatch(emptyInput({ sessions: [linkLedger()], mprParsed: [linkFile([bankRow()])] }));
+    assert.equal(result.pending.length, 0);
+    assert.equal(result.unexpected.length, 0);
+    assert.equal(result.settled.length, 1);
+    const s = result.settled[0]!;
+    assert.equal(s._matchBy, 'Amount + Time');
+    assert.equal(s._timeDiffSec, 65);
+    assert.equal(s.mpr.rrn, '077734000099');
+    assert.equal('_reason' in s, false);
+  });
+
+  it('the closest of several candidates wins', () => {
+    const result = runMatch(
+      emptyInput({
+        sessions: [linkLedger()],
+        mprParsed: [linkFile([bankRow({ rrn: '077734000101', txnDateRaw: '2026-10-14 20:20:00' }), bankRow()])],
+      }),
+    );
+    assert.equal(result.settled[0]!.mpr.rrn, '077734000099');
+    assert.deepEqual(result.unexpected.map((u) => u.rrn), ['077734000101']);
+  });
+
+  it('leaves an ambiguous pair unmatched — two bank rows equally close, or one bank row closest to two ledger rows', () => {
+    const twoBank = runMatch(
+      emptyInput({
+        sessions: [linkLedger()],
+        mprParsed: [linkFile([bankRow({ txnDateRaw: '2026-10-14 19:30:00' }), bankRow({ rrn: '077734000101', txnDateRaw: '2026-10-14 19:50:00' })])],
+      }),
+    );
+    assert.equal(twoBank.settled.length, 0);
+    assert.equal(twoBank.pending.length, 1);
+    assert.equal(twoBank.unexpected.length, 2);
+
+    const twoLedger = runMatch(
+      emptyInput({
+        sessions: [linkLedger({ plDate: '14-Oct-2026 19:30:00' }), linkLedger({ posOrderNo: '11050090', rrn: '000011050090', plDate: '14-Oct-2026 19:47:50' })],
+        mprParsed: [linkFile([bankRow()])],
+      }),
+    );
+    assert.equal(twoLedger.settled.length, 0);
+    assert.equal(twoLedger.pending.length, 2);
+  });
+
+  it('leaves a row unmatched when the only same-amount bank row is more than an hour away, or the amount differs by ₹0.50 or more', () => {
+    const far = runMatch(emptyInput({ sessions: [linkLedger()], mprParsed: [linkFile([bankRow({ txnDateRaw: '2026-10-14 20:40:01' })])] }));
+    assert.equal(far.settled.length, 0);
+    assert.equal(far.pending[0]!._reason, 'Not in MPR');
+    assert.equal(far.unexpected.length, 1);
+
+    const amount = runMatch(emptyInput({ sessions: [linkLedger()], mprParsed: [linkFile([bankRow({ grossAmount: 10000.5 })])] }));
+    assert.equal(amount.settled.length, 0);
+  });
+
+  it('never pairs a non-HDFC-Link row by amount + time', () => {
+    const result = runMatch(
+      emptyInput({
+        sessions: [linkLedger({ acquirer: 'Pinelabs' })],
+        mprParsed: [linkFile([bankRow()])],
+      }),
+    );
+    assert.equal(result.settled.length, 0);
+  });
+});
 
 describe('runMatch() — AMEX transaction matching', () => {
   it('settles when Transaction Date + Card (last 4) + Amount (±₹0.50) all agree', () => {

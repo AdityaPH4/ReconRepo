@@ -367,15 +367,12 @@ function pinelabsSettlementLedger(
 }
 
 /**
- * HDFC Link rows join Layer 2 (MPR) by order number, not RRN — the
- * settlement file has no reference column populated on every row (UPI rows
- * carry a UTR, card rows an ARN instead), but every row carries the same
- * Merchant Order ID this outlet's own POS assigned. Reusing `rrn` as that
- * join key lets these rows flow through the existing RRN-keyed MPR matcher
- * unchanged — see `packages/mpr-core`'s `HDFC_LINK` adapter. mpr-core's
- * shared row normaliser left-pads every adapter's `rrn` column to 12
- * digits (`normRRN()`), Merchant Order ID included — matching that padding
- * here is what makes the two sides' join keys equal as strings.
+ * HDFC Link ledger rows. Layer 2 (MPR) joins them by `authCode` — the POS
+ * records the SG Txn ID (dashes dropped) there — against the `HDFC_LINK`
+ * file's SG Txn ID; see `runMatch`'s `ledgerKey()` in `packages/mpr-core`,
+ * which makes that choice so snapshots stored before it match too. `rrn`
+ * stays the order number padded to 12 digits: the fallback key for a row
+ * with no Auth Code, and the identity stored runs already know the row by.
  */
 function hdfcLinkSettlementLedger(rows: readonly PRRow[], outlet: OutletCode): SettlementLedgerRow[] {
   return rows.map((r) => ({

@@ -193,7 +193,7 @@ function TransactionView({
         <>
           {result.linkStmt ? (
             // Once a real Payment Link statement exists, this transaction-
-            // level record (matched/mismatched/only-one-side, by ARN) IS the
+            // level record (matched/mismatched/only-one-side, by SG Txn ID) IS the
             // reconciliation — no separate "add a justification" workflow on
             // top of it, unlike Cash/Bank/aggregate UPI, which have no
             // transaction-level source of their own to fall back on.

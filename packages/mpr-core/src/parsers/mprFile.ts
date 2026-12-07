@@ -54,8 +54,9 @@ function resolveField(aliases: string[], headers: string[]): string | null {
   return null;
 }
 
-function readSheet(buffer: Buffer, sheetName?: string): { rows: unknown[][]; sheetNames: string[] } {
-  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: false });
+/** `text: true` keeps a CSV's cells as written — otherwise `2026-10-14 19:38:55` comes back as an Excel serial number. */
+function readSheet(buffer: Buffer, sheetName?: string, text = false): { rows: unknown[][]; sheetNames: string[] } {
+  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: text });
   const sheetNames = wb.SheetNames;
   const targetName =
     sheetName && sheetNames.some((n) => n.toLowerCase() === sheetName.toLowerCase())
@@ -128,8 +129,9 @@ function normaliseTransactionRows(
 
   const out: MprRow[] = rows
     .map((r) => ({
-      rrn: normRRN(r[rrnCol!]),
-      grossAmount: parseFloat(String(r[amtCol!] ?? '')) || 0,
+      // HDFC_LINK's key is the SG Txn ID (`77734-00007-1`), digits only — the form the POS Auth Code holds it in.
+      rrn: normRRN(key === 'HDFC_LINK' ? String(r[rrnCol!] ?? '').replace(/\D/g, '') : r[rrnCol!]),
+      grossAmount: parseFloat(String(r[amtCol!] ?? '').replace(/,/g, '')) || 0,
       txnDate: normDate(r[txnCol!]),
       txnDateRaw: txnCol && r[txnCol] != null ? String(r[txnCol]).trim() : null,
       settlementDate: normDate(r[settleCol!]),
@@ -198,7 +200,7 @@ export function parseMprFile(filename: string, buffer: Buffer, detected: Adapter
 
   try {
     if (adapterKey && ADAPTERS[adapterKey]) {
-      allRows = readSheet(buffer, ADAPTERS[adapterKey].sheet).rows;
+      allRows = readSheet(buffer, ADAPTERS[adapterKey].sheet, adapterKey === 'HDFC_LINK').rows;
     } else {
       // Unknown adapter: scan every sheet, try every adapter's fingerprint.
       const { sheetNames } = readSheet(buffer);

@@ -90,11 +90,11 @@ export const ADAPTERS: Record<AdapterKey, AdapterDef> = {
     // Pinelabs/HDFC_UPI's own fingerprints.
     headerFingerprint: ['SG MID', 'Merchant Order ID', 'SG Txn ID', 'SG Refund ID'],
     fields: {
-      // No RRN column exists on this file — UPI rows carry a UTR, card rows
-      // an ARN instead, neither populated on every row. Merchant Order ID
-      // is, so it's aliased as the join key here (see `snapshot.ts`'s
-      // `hdfcLinkSettlementLedger()` on the Layer-1 side, which does the same).
-      rrn: ['Merchant Order ID'],
+      // No RRN column exists on this file. The POS records the SG Txn ID,
+      // dashes dropped, as a Payment Link row's Auth Code, so that is the
+      // join key: `parseMprFile` keeps its digits only, and `runMatch` keys
+      // HDFC_LINK ledger rows by their Auth Code to meet it.
+      rrn: ['SG Txn ID'],
       grossAmount: ['Txn Amount'],
       txnDate: ['Txn Date'],
       settlementDate: ['Settlement Date'],

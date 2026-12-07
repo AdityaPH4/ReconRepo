@@ -269,9 +269,9 @@ function buildStmtItems(
   return items;
 }
 
-/** HDFC Payment Link's transaction-level items (`LPOS-N`/`LSTMT-N`/`LMM-N`/`LDUP-N`), keyed by ARN. */
+/** HDFC Payment Link's transaction-level items (`LPOS-N`/`LSTMT-N`/`LMM-N`/`LDUP-N`), keyed by SG Txn ID. */
 export function buildHdfcLinkItems(linkStmt: MatchResult<PaymentLinkRow> | null): ResolvableItem[] {
-  return buildStmtItems(linkStmt, { id: 'L', name: 'HDFC Link', other: 'Statement', key: 'ARN' });
+  return buildStmtItems(linkStmt, { id: 'L', name: 'HDFC Link', other: 'Statement', key: 'SG Txn ID' });
 }
 
 /** Digitory's transaction-level items (`DGPOS-N`/`DGSTMT-N`/`DGMM-N`/`DGDUP-N`), keyed by Auth Code. */

@@ -587,28 +587,29 @@ describe('parseHdfcStatement()', () => {
 describe('parsePaymentLinkStatement()', () => {
   const LINK_CSV = [
     'TID,SG MID,Merchant Order ID,SG Txn ID,SG Refund ID,Txn Date,Settlement Date,Txn Type,Txn Amount,Txn Fee,GST,Net Amount,Txn Currency,Settlement Currency,Payment Mode,Payment Sub Mode,Payment Instrument,Payment Sub Instrument Type,Card Category,Auth Code,Card Number / VPA,Issuing Bank,ARN,UTR,Udf 1',
-    'T1,M1,2001,S1,,2026-09-17 10:15:00,2026-09-18 00:00:00,SALE,500.00,5.00,0,495.00,INR,INR,UPI,,,,,,user@okhdfcbank,,30012345678901234567890,UTR1,',
+    'T1,77734,00010,77734-00010-1,,2026-09-17 10:15:00,2026-09-18 00:00:00,SALE,500.00,5.00,0,495.00,INR,INR,CARD,,,,,254777,4111XXXXXXXX1111,,30012345678901234567890,,',
     // Refund — dropped, counted, not matched.
-    'T2,M1,2002,S2,,2026-09-17 11:00:00,2026-09-18 00:00:00,REFUND,100.00,0,0,100.00,INR,INR,UPI,,,,,,user2@okaxis,,30012345678901234567891,UTR2,',
+    'T2,77734,00011,77734-00011-1,,2026-09-17 11:00:00,2026-09-18 00:00:00,REFUND,100.00,0,0,100.00,INR,INR,UPI,,,,,,user2@okaxis,,30012345678901234567891,UTR2,',
   ].join('\n');
 
-  it('keys rows by ARN, not Merchant Order ID — merchantOrderId is display-only', () => {
+  it('keys rows by SG Txn ID digits, not ARN or the card Auth Code — ARN and Merchant Order ID are display-only', () => {
     const win = buildWin({ y: 2026, m: 8, d: 17 });
     const out = parsePaymentLinkStatement(LINK_CSV, win);
 
     assert.equal(out.rows.length, 1);
     assert.equal(out.skippedNonSale, 1);
-    assert.equal(out.rows[0]!.rrn, '30012345678901234567890');
-    assert.equal(out.rows[0]!.merchantOrderId, '2001');
+    assert.equal(out.rows[0]!.rrn, '77734000101');
+    assert.equal(out.rows[0]!.arn, '30012345678901234567890');
+    assert.equal(out.rows[0]!.merchantOrderId, '00010');
     assert.equal(out.rows[0]!.amount, 500);
   });
 
-  it('throws when the ARN column is missing — it is the real join key now', () => {
-    const noArnCsv = [
-      'Merchant Order ID,Txn Date,Txn Amount',
-      '2001,2026-09-17 10:15:00,500.00',
+  it('throws when the SG Txn ID column is missing — it is the join key', () => {
+    const noTxnIdCsv = [
+      'Merchant Order ID,Txn Date,Txn Amount,ARN',
+      '2001,2026-09-17 10:15:00,500.00,30012345678901234567890',
     ].join('\n');
-    assert.throws(() => parsePaymentLinkStatement(noArnCsv, null), /ARN/);
+    assert.throws(() => parsePaymentLinkStatement(noTxnIdCsv, null), /SG Txn ID/);
   });
 });
 
@@ -713,36 +714,38 @@ describe('reconcile()', () => {
     assert.equal(result.other.length, 0);
   });
 
-  it('reconciles HDFC Payment Link by ARN — the Payment Report\'s own Retrieval Ref No column, no padding/aliasing', async () => {
-    const win = buildWin({ y: 2026, m: 7, d: 17 }); // August (0-indexed month)
+  it('reconciles HDFC Payment Link by POS Auth Code ↔ SG Txn ID (digits only), ignoring the quoting around the Auth Code', async () => {
+    const win = buildWin({ y: 2026, m: 9, d: 14 }); // October (0-indexed month)
     const linkPR = [
       'Toit Payment Report,,,,,,,,,,,',
       'Order No,Date,Customer Name,Employee,Payment Type,Payment Name,Card Number,Auth Code,Amount,Tip,Bank,Retrieval Reference No',
-      '3001,17-Aug-2026 20:00:00,Pat,E1,Online,HDFC Payment Link,,,500.00,0,,30012345678901234567890',
-      '3002,17-Aug-2026 20:05:00,Sam,E1,Online,HDFC Payment Link,,,150.00,0,,30012345678901234567899',
+      "11050089,14-Oct-2026 19:40:00,Pat,E1,Online,HDFC Payment Link,,'77734000071',10000.00,0,,",
+      "11050090,14-Oct-2026 20:05:00,Sam,E1,Online,HDFC Payment Link,,'77734000081',150.00,0,,",
+      // No auth code at all — can never match.
+      '11050091,14-Oct-2026 20:10:00,Ann,E1,Online,HDFC Payment Link,,,75.00,0,,',
     ].join('\n');
     const { rows: prData } = parsePaymentReport(linkPR);
     assert.ok(prData.every((r) => r.tab === 'hdfc_link'));
-    assert.equal(prData[0]!.rrn, '30012345678901234567890');
 
     const linkCsv = [
-      'Merchant Order ID,Txn Date,Txn Amount,ARN',
-      '3001,2026-08-17 20:00:00,500.00,30012345678901234567890',
-      // No PR counterpart for this ARN — lands in onlyTerm.
-      '9999,2026-08-17 20:10:00,250.00,30012345678901234567898',
+      'SG MID,Merchant Order ID,SG Txn ID,Txn Date,Txn Amount,Auth Code,ARN',
+      '77734,00007,77734-00007-1,2026-10-14 19:38:55,10000,254777,74332746288628707643428',
+      // No PR counterpart — lands in onlyTerm.
+      '77734,00009,77734-00009-1,2026-10-14 20:15:00,250,254779,74332746288628707643430',
     ].join('\n');
     const linkStmtRows = parsePaymentLinkStatement(linkCsv, win).rows;
 
     const result = reconcile({ prData, zipInside: [], hdfcStmtRows: null, linkStmtRows, outlet: 'BLRT' });
-    assert.ok(result.linkStmt);
     const ls = result.linkStmt!;
     assert.equal(ls.reconRows.length, 1);
-    assert.equal(ls.reconRows[0]!.rrn, '30012345678901234567890');
+    assert.equal(ls.reconRows[0]!.rrn, '77734000071');
+    assert.deepEqual(ls.reconRows[0]!.orders, ['11050089']);
+    assert.equal(ls.reconRows[0]!.zip.arn, '74332746288628707643428');
     assert.equal(ls.reconRows[0]!.diff, 0);
-    // 3002's own ARN (...899) has no statement counterpart — onlyPOS.
-    assert.deepEqual(ls.onlyPOS.map((x) => x.rrn), ['30012345678901234567899']);
-    // The statement's 9999/...898 row has no PR counterpart — onlyTerm.
-    assert.deepEqual(ls.onlyTerm.map((x) => x.merchantOrderId), ['9999']);
+    assert.deepEqual(ls.onlyPOS.map((x) => [x.orderNo, x.rrn]), [['11050090', '77734000081'], ['11050091', '']]);
+    assert.deepEqual(ls.onlyTerm.map((x) => x.merchantOrderId), ['00009']);
+    // The tab's own rows are untouched — the MPR ledger still reads their real Auth Code.
+    assert.equal(result.hdfcLink[0]!.rrn, '');
   });
 
   it('matches AMEX by auth code first, then by amount', async () => {
