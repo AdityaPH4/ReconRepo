@@ -19,6 +19,8 @@
  * every other bank adapter.
  */
 
+import { hdfcCardKey } from '@toit/mpr-core';
+
 /**
  * pdfjs-dist's Node build evaluates `new DOMMatrix()` at module load (a
  * rendering-path constant, `SCALE_MATRIX`) whether or not anything here ever
@@ -54,7 +56,21 @@ export class HdfcCardPasswordError extends Error {}
 const LINE_RE = /^\s*(CR|DR)\s+P2M\s+(\S+)\s+(\d{2}-\d{2}-\d{2})\s+(\d{2}-\d{2}-\d{2})\s+([\d.]+)\s+(\d+)\s+(\S+)/;
 const TXN_SHAPED = /^\s*(?:CR|DR)\s+P2M\b/;
 
+/**
+ * The card section above the UPI one — one line per card sale:
+ * `BAT <batch> <card type> <cat> <masked card> <txn dd-mm-yy> <settle dd-mm-yy> <approval> <gross intl> <gross domestic> <MDR rate> <MDR flat>`,
+ * e.g. `BAT 26 VCO DD 416021XXXXXX4767 05-12-26 06-12-26 585559 0.00 420.00 0.40 0.00`.
+ */
+const CARD_RE =
+  /^\s*BAT\s+(\d+)\s+([A-Z]{1,4})\s+([A-Z]{1,3})\s+(\d[\dX]{8,17}\d)\s+(\d{2}-\d{2}-\d{2})\s+(\d{2}-\d{2}-\d{2})\s+([A-Z0-9]{4,8})\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+[\d.]+\s+[\d.]+/;
+/** Any record line with a masked card number — a card sale, or some other card record this reader doesn't know yet. */
+const CARD_SHAPED = /^\s*[A-Z]{3}\s+\d+\s+[A-Z]{1,4}\s+[A-Z]{1,3}\s+\d{4,6}X{2,}\d{3,4}\b/;
+
+const ddmmyyToIso = (d: string) => `20${d.slice(6, 8)}-${d.slice(3, 5)}-${d.slice(0, 2)}`;
+const money = (s: string) => Number(s.replace(/,/g, ''));
+
 export interface HdfcCardRow {
+  /** UPI lines: the bank RRN. Card lines: approval code + transaction date (`hdfcCardKey`) — card sales carry no RRN. */
   rrn: string;
   grossAmount: number;
   /** PDF's own `dd-mm-yy` text — `normDate()`'s `dm4` branch already reads this format. */
@@ -113,19 +129,34 @@ async function extractText(pdfBytes: Buffer, password: string): Promise<string> 
  * dropped. A day with zero transactions (a real, observed case) is fine:
  * zero txn-shaped lines is not a mismatch.
  */
-export function parseHdfcCardText(text: string, filename: string): HdfcCardRow[] {
+export function parseHdfcCardText(text: string, filename: string, skipped: string[] = []): HdfcCardRow[] {
   const lines = text.split('\n');
   const rows: HdfcCardRow[] = [];
   let shaped = 0;
+  let parsed = 0;
   for (const line of lines) {
+    if (CARD_SHAPED.test(line)) {
+      // A card sale line must parse in full; any other card record (none seen yet) is skipped and reported, not guessed at.
+      if (!/^\s*BAT\s/.test(line)) {
+        skipped.push(line.trim());
+        continue;
+      }
+      shaped++;
+      const c = CARD_RE.exec(line);
+      if (!c) continue;
+      parsed++;
+      rows.push({ rrn: hdfcCardKey(c[7]!, ddmmyyToIso(c[5]!)), grossAmount: money(c[8]!) + money(c[9]!), txnDate: c[5]!, settlementDate: c[6]! });
+      continue;
+    }
     if (!TXN_SHAPED.test(line)) continue;
     shaped++;
     const m = LINE_RE.exec(line);
     if (!m) continue;
+    parsed++;
     rows.push({ rrn: m[6]!, grossAmount: Number(m[5]), txnDate: m[3]!, settlementDate: m[4]! });
   }
-  if (rows.length !== shaped) {
-    throw new Error(`${filename}: ${shaped - rows.length} of ${shaped} transaction-shaped line(s) didn't match the expected layout — refusing to guess.`);
+  if (parsed !== shaped) {
+    throw new Error(`${filename}: ${shaped - parsed} of ${shaped} transaction-shaped line(s) didn't match the expected layout — refusing to guess.`);
   }
   return rows;
 }
@@ -140,6 +171,8 @@ export function toHdfcCardCsv(rows: HdfcCardRow[]): string {
 /** Decrypts + parses one HDFC-card PDF attachment, returning CSV bytes ready to upload to S3 pending. Throws `HdfcCardPasswordError` on a wrong password, or a plain `Error` on an unexpected layout — both are per-file, never fatal to the run. */
 export async function convertHdfcCardPdf(pdfBytes: Buffer, password: string, filename: string): Promise<Buffer> {
   const text = await extractText(pdfBytes, password);
-  const rows = parseHdfcCardText(text, filename);
+  const skipped: string[] = [];
+  const rows = parseHdfcCardText(text, filename, skipped);
+  if (skipped.length) console.warn(`[mail-fetch] ${filename}: ${skipped.length} card record line(s) of an unknown kind skipped, e.g. "${skipped[0]}"`);
   return Buffer.from(toHdfcCardCsv(rows), 'utf8');
 }

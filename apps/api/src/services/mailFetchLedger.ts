@@ -29,12 +29,14 @@ export const MAIL_SOURCES: MailSource[] = [
 /**
  * `${bank}|${terminal}` → the outlet that terminal's money belongs to. Worked out from settled POS rows — the bank files
  * themselves name only the company or generic counters. A terminal missing here counts as every outlet's (see `mprStaging.ts`).
- * No HDFC-card merchant ID is mapped yet (none confirmed) — every one of them falls through to that same "every outlet" wait.
+ * HDFC card terminals: the two PUNT ones are the only ones that took HDFC cards since 1 Nov (Pinelabs terminal data);
+ * any other HDFC card merchant falls through to the "every outlet" wait.
  */
 export const TERMINAL_OUTLETS: Record<string, string> = {
   'kotak|0064746': 'BLRT', 'kotak|0215583': 'BLRT', 'kotak|0172757': 'BAGT', 'kotak|0176988': 'BAGT', 'kotak|0215585': 'PUNT',
   'hdfc_upi|DPL922': 'PUNT', 'hdfc_upi|HNB400': 'PUNT', 'hdfc_upi|HNB402': 'PUNT', 'hdfc_upi|HNB393': 'PUNT',
   'hdfc_upi|P15309': 'BLRT', 'hdfc_upi|JLM595': 'BAGT',
+  'hdfc_card|43156170': 'PUNT', 'hdfc_card|43156171': 'PUNT',
 };
 
 export const outletOfTerminal = (bank: 'kotak' | 'hdfc_upi' | 'hdfc_card', terminal: string): string | null => TERMINAL_OUTLETS[`${bank}|${terminal}`] ?? null;

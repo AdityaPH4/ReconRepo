@@ -39,6 +39,49 @@ describe('parseHdfcCardText()', () => {
   });
 });
 
+// The card section of HDFC's merchant payment report — the 5 sales on PUNT's terminal 43156171 in the 6 Dec report
+// (43156171-06122026.pdf, page 1). It was never read: only the UPI lines below it were, so no HDFC card sale ever settled.
+const CARD_SAMPLE = [
+  'MERCHANT PAYMENT REPORT FOR 06-Dec-2026',
+  'REC BAT CARD *CAT CARD NUMBER          TRANS    SETTLE   APPROV     GROSS AMOUNT        MDR   MDR',
+  'TERMINAL - 43156171',
+  'BAT 26  VCO DD  416021XXXXXX4767   05-12-26 06-12-26 585559     0.00     420.00   0.40  0.00',
+  'BAT 26  MCO CM  553583XXXXXX7371   05-12-26 06-12-26 033157     0.00    1208.00   2.75  0.00',
+  'BAT 26  DCO DO  360886XXXX8813     05-12-26 06-12-26 023730     0.00    1476.00   1.40  0.00',
+  'BAT 26  VC  N   414865XXXXXX3658   05-12-26 06-12-26 149968     0.00     358.00   1.40  0.00',
+  'BAT 26  VC  N   403562XXXXXX7008   05-12-26 06-12-26 491946     0.00     899.00   1.40  0.00',
+  'BATCH TOTAL                                                      0.00    4361.00',
+  'UPI Transaction detail',
+  'CR   P2M riteshrathore6031@ax      04-12-26 05-12-26      578.00    845012960670 AXL687c1a5d3ab84',
+].join('\n');
+
+describe('parseHdfcCardText() — card section', () => {
+  it('reads every card sale, keyed by approval code + transaction date (card sales have no RRN), and the UPI lines as before', () => {
+    const rows = parseHdfcCardText(CARD_SAMPLE, '43156171-06122026.pdf');
+    assert.deepEqual(rows.map((r) => [r.rrn, r.grossAmount, r.txnDate]), [
+      ['585559051226', 420, '05-12-26'],
+      ['033157051226', 1208, '05-12-26'],
+      ['023730051226', 1476, '05-12-26'],
+      ['149968051226', 358, '05-12-26'],
+      ['491946051226', 899, '05-12-26'],
+      ['845012960670', 578, '04-12-26'],
+    ]);
+  });
+
+  it('adds the international and domestic gross amounts', () => {
+    const intl = CARD_SAMPLE.replace('0.00     420.00', '420.00     0.00');
+    assert.equal(parseHdfcCardText(intl, 'f.pdf')[0]!.grossAmount, 420);
+  });
+
+  it('refuses to guess when a card sale line is cut short, and skips (reports) a card record of a kind it does not know', () => {
+    assert.throws(() => parseHdfcCardText(CARD_SAMPLE.replace('585559     0.00     420.00   0.40  0.00', '585559'), 'f.pdf'), /didn't match/);
+    const skipped: string[] = [];
+    const rows = parseHdfcCardText(`${CARD_SAMPLE}\nREF 26  VC  N   403562XXXXXX7008   05-12-26 06-12-26 491946     0.00     899.00   1.40  0.00`, 'f.pdf', skipped);
+    assert.equal(rows.length, 6);
+    assert.equal(skipped.length, 1);
+  });
+});
+
 describe('toHdfcCardCsv()', () => {
   it('writes the header `ADAPTERS.HDFC_CARD` expects, one row per transaction', () => {
     const csv = toHdfcCardCsv([{ rrn: '111111111111', grossAmount: 105, txnDate: '18-11-26', settlementDate: '19-11-26' }]);

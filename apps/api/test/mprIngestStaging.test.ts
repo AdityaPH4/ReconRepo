@@ -489,4 +489,20 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(await getMprStagingStore().listAll(), []);
     assert.equal((await getMprSessionStore().get(later.mprSessionId!))!.result.unexpected.length, 0);
   });
+  it("holds an HDFC card line for PUNT's own day (terminal 43156171 is PUNT's) and settles the sale by approval code", async () => {
+    const s3 = new FakeS3();
+    s3.put(`${PENDING}u40_hdfccard_43156171_2026-11-17.csv`, ['RRN,Txn Amt,Txn Date,Settlement Date', '585559161126,420,16-11-26,17-11-26'].join('\n'));
+    const first = await run(s3);
+    assert.deepEqual([first.staging.loaded, first.staging.emitted, first.staging.waiting['hdfc_card PUNT']], [1, 0, 1]);
+
+    const day = posDay('punt-16-card', 'PUNT', '2026-11-16', []);
+    (day.snapshot as unknown as { settlementLedger: unknown[] }).settlementLedger = [
+      { acquirer: 'HDFC', rrn: '000000000245', authCode: '585559', plAmount: 420, outlet: 'PUNT', posOrderNo: '23180001', plDate: '16/11/2026 11:21:07 PM' },
+    ];
+    await submitDay(day);
+    const second = await run(s3);
+    assert.equal(second.staging.consumed, 1);
+    const settled = (await getMprSessionStore().get(second.mprSessionId!))!.result.settled;
+    assert.deepEqual(settled.map((r) => [r.rrn, (r as { _matchBy?: string })._matchBy]), [['000000000245', 'Approval code']]);
+  });
 });

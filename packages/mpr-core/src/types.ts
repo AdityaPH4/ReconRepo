@@ -159,8 +159,11 @@ export interface MatchInput {
 export interface SettledRow extends TaggedLedgerRow {
   mpr: MprRow;
   _diff: number;
-  /** Set only when no key matched and the row was paired by amount and transaction time (HDFC Payment Link); `_timeDiffSec` is how far apart the two times were. */
-  _matchBy?: 'Amount + Time';
+  /**
+   * How the row was paired when its RRN couldn't be: by amount and transaction time (HDFC Payment Link; `_timeDiffSec`
+   * is how far apart the two times were), or by approval code (HDFC card — see `hdfcCardKey`).
+   */
+  _matchBy?: 'Amount + Time' | 'Approval code';
   _timeDiffSec?: number;
 }
 

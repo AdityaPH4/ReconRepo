@@ -334,10 +334,9 @@ export async function runMailFetch(backfill?: MailBackfillOptions): Promise<Mail
           continue;
         }
 
-        // HDFC card: one password-protected PDF per merchant ID, named `<merchantId>-ddmmyyyy[...].pdf`.
-        // Only a merchant ID with a configured password is ever decrypted — an
-        // unconfigured one is left exactly as it is today (the message is still
-        // handled/moved; nothing is extracted from it). See `hdfcCardPdf.ts`.
+        // HDFC card: one password-protected PDF per merchant ID, named `<merchantId>-ddmmyyyy[...].pdf`. Its password is
+        // that merchant ID itself, so a merchant with no password configured is opened with its own ID; a configured one
+        // (HDFC_CARD_PDF_PASSWORDS) still wins. A wrong one is reported in `hdfcCardBadPasswords`. See `hdfcCardPdf.ts`.
         for (const pdf of hdfcCardPdfs) {
           const name = pdf.filename ?? '';
           const m = /^(\w+)-(\d\d)(\d\d)(\d{4})/.exec(name);
@@ -347,8 +346,7 @@ export async function runMailFetch(backfill?: MailBackfillOptions): Promise<Mail
             console.warn(`[mail-fetch] HDFC card attachment "${name}" doesn't match the expected filename shape, skipping.`);
             continue;
           }
-          const pw = hdfcCardPasswords[merchantId];
-          if (!pw) continue; // not yet onboarded — silent, same as before this source was decrypted
+          const pw = hdfcCardPasswords[merchantId] ?? merchantId;
           try {
             const csv = await convertHdfcCardPdf(pdf.content, pw, name);
             files.push({ name: `hdfccard_${merchantId}_${reportDate}.csv`, body: csv, type: 'text/csv' });

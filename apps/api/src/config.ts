@@ -165,10 +165,10 @@ export const config = {
     /**
      * HDFC's own "card" payout report (`payoutreport@hdfcbank.bank.in`) is one
      * password-protected PDF per merchant ID, the password being that
-     * merchant's own HDFC merchant ID — a real secret, never hardcoded. JSON
-     * map `{"<merchantId>": "<password>"}`; a merchant ID missing here is left
-     * alone (same as today, before this source was decrypted at all) rather
-     * than guessed. See `hdfcCardPdf.ts`.
+     * merchant's own HDFC merchant ID. JSON map `{"<merchantId>": "<password>"}`
+     * for any merchant whose password differs; a merchant ID missing here is
+     * opened with its own ID (a wrong one is reported, never guessed further).
+     * See `hdfcCardPdf.ts`.
      */
     hdfcCardPdfPasswordsParam: str('HDFC_CARD_PDF_PASSWORDS_PARAM', ''),
     /** Local-dev-only escape hatch, same pattern as `imapAppPasswordLocal`. Takes precedence over the SSM param when both are set. */

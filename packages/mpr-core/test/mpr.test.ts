@@ -30,6 +30,7 @@ import {
   type MatchResult,
   type ReconciledDay,
   type TaggedLedgerRow,
+  hdfcCardKey,
 } from '../dist/index.js';
 
 // ── Adapter detection ───────────────────────────────────────────────────
@@ -298,6 +299,48 @@ function mprRow(overrides: Partial<Record<string, unknown>> = {}) {
 function emptyInput(overrides: Partial<MatchInput> = {}): MatchInput {
   return { sessions: [], mprParsed: [], upiPRRows: [], upiJustifications: [], ...overrides };
 }
+
+describe('runMatch() — HDFC card by approval code (the terminal has no real RRN for HDFC cards)', () => {
+  // PUNT's 5 Dec HDFC card sales as POS hands them over (terminal "RRN" is a counter), and the card lines of the 6 Dec report.
+  const sale = (rrn: string, authCode: string, plAmount: number, plDate: string) =>
+    ({ rrn, authCode, plAmount, plDate, acquirer: 'HDFC', outlet: 'PUNT', posOrderNo: `o-${rrn}`, _businessDate: '2026-12-05' }) as never;
+  const card = (approval: string, isoDay: string, grossAmount: number) =>
+    mprRow({ rrn: hdfcCardKey(approval, isoDay), grossAmount, txnDateRaw: isoDay, txnDate: isoDay, _source: 'HDFC_CARD', _file: 'hdfccard_43156171_2026-12-06.csv' });
+  const file = (rows: ReturnType<typeof card>[]) => ({ source: 'HDFC_CARD' as const, matchStrategy: 'rrn' as const, rows, filename: 'hdfccard_43156171_2026-12-06.csv' });
+
+  it("settles the 6 Dec report's 5 card lines against PUNT's 5 Dec sales, one to one", () => {
+    const sessions = [
+      sale('000000000245', '585559', 420, '05/12/2026 11:21:07 PM'),
+      sale('000000000244', '033157', 1208, '05/12/2026 11:02:02 PM'),
+      sale('000000000242', '023730', 1476, '05/12/2026 10:07:32 PM'),
+      sale('000000000241', '149968', 358, '05/12/2026 07:57:49 PM'),
+      sale('000000000243', '491946', 899, '05/12/2026 10:08:56 PM'),
+    ];
+    const lines = [card('585559', '2026-12-05', 420), card('033157', '2026-12-05', 1208), card('023730', '2026-12-05', 1476), card('149968', '2026-12-05', 358), card('491946', '2026-12-05', 899)];
+    const result = runMatch(emptyInput({ sessions, mprParsed: [file(lines)] }));
+    assert.equal(result.settled.length, 5);
+    assert.ok(result.settled.every((r) => (r as { _matchBy?: string })._matchBy === 'Approval code'));
+    assert.deepEqual([result.pending.length, result.unexpected.length], [0, 0]);
+  });
+
+  it('finds a sale swiped just after midnight on the line dated the day before, and flags a different amount as a mismatch', () => {
+    const result = runMatch(emptyInput({
+      sessions: [sale('000000000539', '596513', 358, '06/12/2026 12:30:02 AM'), sale('000000000519', '073335', 358, '05/12/2026 09:06:42 PM')],
+      mprParsed: [file([card('596513', '2026-12-05', 358), card('073335', '2026-12-05', 400)])],
+    }));
+    assert.deepEqual(result.settled.map((r) => r.rrn), ['000000000539']);
+    assert.deepEqual(result.amountMismatch.map((r) => r.rrn), ['000000000519']);
+  });
+
+  it('leaves a sale alone when two lines could be it, and reports an unclaimed card line as Unexpected', () => {
+    const result = runMatch(emptyInput({
+      sessions: [sale('000000000600', '111111', 500, '05/12/2026 09:00:00 PM')],
+      mprParsed: [file([card('111111', '2026-12-04', 500), card('111111', '2026-12-06', 500), card('222222', '2026-12-05', 700)])],
+    }));
+    assert.deepEqual(result.pending.map((r) => r.rrn), ['000000000600']);
+    assert.equal(result.unexpected.length, 3);
+  });
+});
 
 describe('runMatch() — primary RRN match', () => {
   it('settles a row whose amount matches within tolerance', () => {

@@ -66,6 +66,7 @@ export {
   type DayResultLike,
   type DayTotals,
 } from './engine/dayCounters.js';
+export { hdfcCardKey } from './util/hdfcCard.js';
 export {
   HDFC_TILE_BANKS,
   TILE_BANKS,

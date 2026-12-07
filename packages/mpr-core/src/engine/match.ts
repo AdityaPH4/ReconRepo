@@ -12,6 +12,7 @@
  * Layer 1 already decided about it.
  */
 
+import { hdfcCardKey } from '../util/hdfcCard.js';
 import { adjustPRDate, cardLast4, normDate, normDateTime, normRRN, parseTxnTimestamp, splitRRNs } from '../util/normalize.js';
 import type {
   AmbiguousMprRow,
@@ -129,6 +130,7 @@ export function runMatch(input: MatchInput): MatchResult {
   }
 
   runLinkAmountTimeMatch(mprByRRN, usedMPRRRNs, result);
+  runHdfcCardApprovalMatch(mprByRRN, usedMPRRRNs, result);
 
   // ── Unexpected Kotak/Pinelabs MPR credits ─────────────────────────────
   // **Fix over legacy**: `results.unexpected` is only ever populated from
@@ -174,6 +176,35 @@ export function runMatch(input: MatchInput): MatchResult {
 function ledgerKey(row: MatchInput['sessions'][number]): string {
   const code = (row.authCode ?? '').replace(/\D/g, '');
   return row.acquirer === 'HDFC_LINK' && code ? normRRN(code)! : row.rrn;
+}
+
+/**
+ * HDFC card sales (acquirer `HDFC`) the RRN pass left pending — the terminal's "RRN" for them is only a counter —
+ * paired with still-unused HDFC card-report lines by approval code. A line is filed under approval code + its
+ * transaction date (`hdfcCardKey`); a sale looks on its own calendar day and the days either side (a swipe just after
+ * midnight can be dated by the batch it closed in). Exactly one candidate, or the sale is left as it was. The amount
+ * is then compared like any RRN match: within ₹0.50 settles, otherwise it is an amount mismatch.
+ */
+function runHdfcCardApprovalMatch(mprByRRN: Map<string, MprRow>, usedMPRRRNs: Set<string>, result: MatchResult): void {
+  const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const matched = new Set<PendingRow>();
+  for (const l of result.pending) {
+    if (l.acquirer !== 'HDFC' || l._reason !== 'Not in MPR' || !l.authCode?.trim()) continue;
+    const day = normDate(l.plDate);
+    if (!day) continue;
+    const keys = [day, shift(day, -1), shift(day, 1)]
+      .map((d) => hdfcCardKey(l.authCode!, d))
+      .filter((k) => mprByRRN.get(k)?._source === 'HDFC_CARD' && !usedMPRRRNs.has(k));
+    if (keys.length !== 1) continue;
+    const mpr = mprByRRN.get(keys[0]!)!;
+    usedMPRRRNs.add(keys[0]!);
+    matched.add(l);
+    const row: Partial<PendingRow> = { ...l };
+    delete row._reason;
+    const diff = (l.plAmount || 0) - (mpr.grossAmount || 0);
+    (Math.abs(diff) < AMOUNT_EPSILON ? result.settled : result.amountMismatch).push({ ...(row as PendingRow), mpr, _diff: diff, _matchBy: 'Approval code' });
+  }
+  if (matched.size) result.pending = result.pending.filter((r) => !matched.has(r));
 }
 
 /**
