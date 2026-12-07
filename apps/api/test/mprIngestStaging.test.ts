@@ -150,7 +150,7 @@ describe('runMprIngest() with staging', () => {
     await submitDay(posDay('blrt-15b', 'BLRT', '2026-11-15', []));
     const emit = await run(s3);
     assert.equal(emit.staging.emitted, 1);
-    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.deepEqual((await getMprStagingStore().listAll()).map((r) => r.rrn), ['200000000002']); // reported, still waiting for a match or a Resolve
     const unexpected = (await getMprSessionStore().get(emit.mprSessionId!))!.result.unexpected;
     assert.deepEqual(unexpected.map((u) => [u.rrn, u.outlet, u.txnDate]), [['200000000002', 'BLRT', '2026-11-16']]);
   });
@@ -439,10 +439,54 @@ describe('runMprIngest() with staging', () => {
     for (const d of ['2026-11-15', '2026-11-16']) await submitDay(amexDay(`BAGT-${d}-x`, 'BAGT', d, []));
     const emit = await run(s3);
     assert.equal(emit.staging.emitted, 1);
-    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.equal((await getMprStagingStore().listAll()).length, 1); // reported, still waiting for a match or a Resolve
     const amex = (await getMprSessionStore().get(emit.mprSessionId!))!.result.amexResults;
     assert.deepEqual(amex.map((a) => [a._match, a.cardLast4, a.mprRow?.amount]), [['unexpected', '3003', 999]]);
     assert.equal((await unexpectedOn('2026-11-16', null)).amex, 1);
     assert.equal((await unexpectedOn('2026-11-16', 'BLRT')).amex, 0); // AMEX names no outlet: it counts under All outlets only
+  });
+  // A reported row stays in the waiting room until it is matched or an admin resolves it (user's rule, 7 Dec): it used to be
+  // dropped the moment it was reported, so a sale that turned up later (a re-run day) could never meet it again.
+  const reportKotak = async (s3: FakeS3, n: number, rrn: string, id: string) => {
+    dropKotak(s3, n, [{ rrn, txnDate: '16-NOV-2026' }]);
+    await submitDay(posDay(`${id}-15`, 'BLRT', '2026-11-15', []));
+    await submitDay(posDay(`${id}-16`, 'BLRT', '2026-11-16', []));
+    const first = await run(s3);
+    assert.equal(first.staging.emitted, 1);
+    return first;
+  };
+
+  it('keeps a reported Unexpected row waiting, and settles it when its sale turns up later (a day re-run with the right RRN)', async () => {
+    const s3 = new FakeS3();
+    await reportKotak(s3, 31, '310000000031', 'keep');
+    await submitDay(posDay('keep-16-rerun', 'BLRT', '2026-11-16', ['310000000031'])); // the GM re-runs 16 Nov, now with the sale
+    const later = await run(s3);
+    assert.equal(later.staging.consumed, 1);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    const stored = (await getMprSessionStore().get(later.mprSessionId!))!.result;
+    assert.deepEqual(stored.settled.map((r) => r.rrn), ['310000000031']);
+    assert.equal(stored.unexpected.length, 0);
+  });
+
+  it('reports it only once: a later run with other work does not list it again, but keeps trying to match it', async () => {
+    const s3 = new FakeS3();
+    await reportKotak(s3, 32, '320000000032', 'once');
+    await submitDay(posDay('once-punt-16', 'PUNT', '2026-11-16', ['329999999999'])); // unrelated work for the next run
+    const later = await run(s3);
+    const stored = (await getMprSessionStore().get(later.mprSessionId!))!.result;
+    assert.equal(stored.unexpected.some((u) => u.rrn === '320000000032'), false);
+    assert.equal(later.staging.reportedOpen, 1);
+    assert.deepEqual((await getMprStagingStore().listAll()).map((r) => r.rrn), ['320000000032']);
+  });
+
+  it('lets go of it for good once an admin resolves it', async () => {
+    const s3 = new FakeS3();
+    const first = await reportKotak(s3, 33, '330000000033', 'res');
+    const runSession = (await getMprSessionStore().get(first.mprSessionId!))!;
+    await recordResolvedRow(runSession, 'unexpected', { ...runSession.result.unexpected[0]!, status: 'closed' } as never);
+    await submitDay(posDay('res-punt-16', 'PUNT', '2026-11-16', ['339999999999']));
+    const later = await run(s3);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.equal((await getMprSessionStore().get(later.mprSessionId!))!.result.unexpected.length, 0);
   });
 });

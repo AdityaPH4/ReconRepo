@@ -171,6 +171,16 @@ function spec(name: string, make: () => Promise<MprCounterStore>) {
       assert.equal((await store.openBankByDay([D], null, []))[0]!.counts.kotak, 0); // resolved and open copies in one batch: resolved wins
     });
 
+    it('tells the waiting room which reported rows are still open, resolved or settled (absent if never reported)', async () => {
+      await fresh();
+      await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'] }), bankRow({ identity: 'KOTAK|r3', settleKeys: ['r3'] })]);
+      await store.upsertBankRows([bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'], state: 'resolved' })]);
+      await store.markBankSettled(['r3']);
+      const states = await store.bankRowStates(['KOTAK|r1', 'KOTAK|r2', 'KOTAK|r3', 'KOTAK|never']);
+      assert.deepEqual(Object.fromEntries(states), { 'KOTAK|r1': 'open', 'KOTAK|r2': 'resolved', 'KOTAK|r3': 'settled' });
+      assert.equal((await store.bankRowStates([])).size, 0);
+    });
+
     it('ignores a resolution from a superseded session', async () => {
       await fresh();
       await store.applyRun([session({ sessionId: 's2' })], []);

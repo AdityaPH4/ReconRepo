@@ -340,6 +340,8 @@ export interface MprCounterStore {
   upsertBankRows(rows: BankOpenRow[]): Promise<void>;
   /** Open bank-side rows that any of `keys` accounts for are settled. */
   markBankSettled(keys: string[]): Promise<void>;
+  /** The recorded state of each of these bank rows (by identity); rows never reported are absent. */
+  bankRowStates(identities: string[]): Promise<Map<string, BankOpenRow['state']>>;
   /** Open bank-side rows per date and bank — with an outlet, only rows tied to it — leaving out rows any of `excludeKeys` accounts for. */
   openBankByDay(dates: string[], outlet: string | null, excludeKeys: string[]): Promise<Array<{ date: string; counts: Record<CounterBank, number> }>>;
 }

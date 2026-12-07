@@ -4,11 +4,14 @@
  * happens to each staged row. See
  * docs/superpowers/specs/2026-11-19-mpr-staging-layer-design.md.
  *
- * A staged row ends a run in exactly one of three states:
- *  - consumed — the engine matched it (settled / amount mismatch / UPI match);
+ * A staged row ends a run in exactly one of four states:
+ *  - consumed — the engine matched it (settled / amount mismatch / UPI match); it leaves staging;
  *  - emitted  — nothing matched it and its outlet's POS days are submitted, so
- *               it goes to the Unexpected (or Duplicate-RRN) list;
+ *               it goes to the Unexpected (or Duplicate-RRN) list — and stays staged;
+ *  - reported — emitted on an earlier run and still unmatched: stays staged, matched again, not listed again;
  *  - waiting  — everything else; it stays staged for a later run.
+ * A staged row leaves staging only when matched, when an admin resolves its Unexpected / Ambiguous entry, or when its
+ * RRN settles elsewhere.
  * The match engine itself is untouched.
  */
 
@@ -90,6 +93,8 @@ export interface PartitionContext {
   submitted: ReadonlySet<string>;
   /** Every outlet code — a row from a terminal with no known outlet has to wait for all of them. */
   outlets: readonly string[];
+  /** Staged rows already reported as Unexpected / Ambiguous and still open: kept and matched again, but not reported twice. */
+  reported?: ReadonlySet<string>;
   /** `MPR_START_DATE`: a day before it counts as submitted. */
   startDate: string;
 }
@@ -117,6 +122,8 @@ export function readyToReport(row: Pick<StagedRow, 'txnDate' | 'outlet'>, ctx: P
 export interface Partition {
   consumed: StagedRow[];
   emitted: StagedRow[];
+  /** Reported on an earlier run and still unmatched: they stay staged until matched or resolved. */
+  reported: StagedRow[];
   waiting: StagedRow[];
   /** The match result without the Unexpected / Duplicate-RRN entries of rows that are still waiting; emitted Unexpected rows carry their outlet and date. */
   result: MatchResult;
@@ -126,6 +133,12 @@ export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: P
   const stagedBy = new Map<string, StagedRow>(); // first occurrence stands for its twins: they share a file, terminal and date
   for (const s of staged) if (!stagedBy.has(s.identity)) stagedBy.set(s.identity, s);
   const emittedIds = new Set<string>();
+  const heldIds = new Set<string>(); // ready to report, but already reported on an earlier run
+  const alreadyReported = (id: string) => {
+    if (!ctx.reported?.has(id)) return false;
+    heldIds.add(id);
+    return true;
+  };
 
   const consumedIds = new Set<string>();
   for (const r of [...result.settled, ...result.amountMismatch]) consumedIds.add(rowIdentity(r.mpr));
@@ -138,7 +151,7 @@ export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: P
     const id = amexIdentity(a.mprRow);
     const s = stagedBy.get(id);
     if (!s) return true; // a row from a file outside staging — reported as before
-    if (consumedIds.has(id) || !readyToReport(s, ctx)) return false;
+    if (consumedIds.has(id) || !readyToReport(s, ctx) || alreadyReported(id)) return false;
     emittedIds.add(id);
     return true;
   });
@@ -149,7 +162,7 @@ export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: P
     const s = stagedBy.get(id);
     if (!s) {
       unexpected.push(u); // a row from a file outside staging — reported as before
-    } else if (!consumedIds.has(id) && readyToReport(s, ctx)) {
+    } else if (!consumedIds.has(id) && readyToReport(s, ctx) && !alreadyReported(id)) {
       unexpected.push({ ...u, ...(s.outlet ? { outlet: s.outlet } : {}), txnDate: s.txnDate });
       emittedIds.add(id);
     }
@@ -159,12 +172,20 @@ export function partitionStaged(staged: StagedRow[], result: MatchResult, ctx: P
   for (const a of result.ambiguous) {
     const open = [...new Set(a.candidates.map(rowIdentity))].filter((id) => stagedBy.has(id) && !consumedIds.has(id));
     if (open.every((id) => readyToReport(stagedBy.get(id)!, ctx))) {
+      // A duplicate RRN is reported once; a new copy of it arriving later reports it again.
+      if (open.length && open.every((id) => ctx.reported?.has(id))) {
+        for (const id of open) heldIds.add(id);
+        continue;
+      }
       ambiguous.push(a);
       for (const id of open) emittedIds.add(id);
     }
   }
 
-  const out: Partition = { consumed: [], emitted: [], waiting: [], result: { ...result, unexpected, ambiguous, amexResults } };
-  for (const s of staged) (consumedIds.has(s.identity) ? out.consumed : emittedIds.has(s.identity) ? out.emitted : out.waiting).push(s);
+  const out: Partition = { consumed: [], emitted: [], reported: [], waiting: [], result: { ...result, unexpected, ambiguous, amexResults } };
+  for (const s of staged) {
+    const bucket = consumedIds.has(s.identity) ? out.consumed : emittedIds.has(s.identity) ? out.emitted : heldIds.has(s.identity) ? out.reported : out.waiting;
+    bucket.push(s);
+  }
   return out;
 }

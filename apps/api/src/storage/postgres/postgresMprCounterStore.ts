@@ -201,6 +201,18 @@ export function createPostgresMprCounterStore(pool: Pool): MprCounterStore {
       }
     },
 
+    async bankRowStates(identities) {
+      const states = new Map<string, BankOpenRow['state']>();
+      for (let i = 0; i < identities.length; i += CHUNK) {
+        const { rows } = await pool.query<{ identity: string; state: BankOpenRow['state'] }>(
+          `SELECT identity, state FROM recon.mpr_bank_open WHERE identity = ANY($1::text[])`,
+          [identities.slice(i, i + CHUNK)],
+        );
+        for (const r of rows) states.set(r.identity, r.state);
+      }
+      return states;
+    },
+
     async markBankSettled(keys) {
       if (!keys.length) return;
       await pool.query(`UPDATE recon.mpr_bank_open SET state = 'settled', updated_at = now() WHERE state = 'open' AND settle_keys && $1::text[]`, [keys]);

@@ -70,7 +70,7 @@ import { applyRunToCounters, recordBankRows } from './mprCounterService.js';
 import { enrichMprMatchResult, runMprReconciliation, type MprInputFile, type MprSnapshotInput } from './mprService.js';
 import { missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toStagedRows, type PartitionContext } from './mprStaging.js';
 import { loadReconciledDay, loadRecentSettledKeys, mergeReconciledItems, saveReconciledDay } from './reconciledStore.js';
-import { getMprSessionStore, getMprStagingStore, getSessionStore } from '../storage/index.js';
+import { getMprCounterStore, getMprSessionStore, getMprStagingStore, getSessionStore } from '../storage/index.js';
 import { createRawS3Client } from '../storage/s3ObjectStore.js';
 import type { MprStagingStore, StagedBank, StagedRow, StagedRowInput } from '../storage/types.js';
 
@@ -139,6 +139,8 @@ export interface StagingReport {
   swept: number;
   consumed: number;
   emitted: number;
+  /** Rows already reported as Unexpected / Ambiguous that stay staged until matched or resolved. */
+  reportedOpen: number;
   /** Rows still waiting, by `${bank} ${outlet}` (`unmapped` when the terminal has no known outlet). */
   waiting: Record<string, number>;
   /** Earliest transaction date among the rows still waiting. */
@@ -156,7 +158,7 @@ export interface StagingReport {
 }
 
 const emptyStaging = (): StagingReport => ({
-  loaded: 0, swept: 0, consumed: 0, emitted: 0, waiting: {}, oldestWaiting: null, undated: 0, awaitingSubmission: {}, unmappedTerminals: [], failedFiles: [], erroredFiles: [],
+  loaded: 0, swept: 0, consumed: 0, emitted: 0, reportedOpen: 0, waiting: {}, oldestWaiting: null, undated: 0, awaitingSubmission: {}, unmappedTerminals: [], failedFiles: [], erroredFiles: [],
 });
 
 /** Fills the report's "what is still waiting, and why" part. `all` is every staged row this run saw. */
@@ -284,18 +286,34 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   const leftovers = allStaged.filter(alreadyReconciled);
   if (leftovers.length) await deleteStaged(staging, leftovers);
   report.swept += leftovers.length;
-  const stagedRows = allStaged.filter((r) => !alreadyReconciled(r));
+  let stagedRows = allStaged.filter((r) => !alreadyReconciled(r));
+
+  // Rows reported on an earlier run stay staged until matched or resolved. The Unexpected-counts table says which:
+  // resolved by an admin or settled elsewhere → let go now; still open → matched again but not reported twice.
+  const states = await getMprCounterStore()
+    .bankRowStates(stagedRows.map((r) => r.identity))
+    .catch((err) => {
+      console.error('[mpr-ingest] reported-row lookup failed — reported rows may be listed again this run:', err);
+      return new Map<string, string>();
+    });
+  const closedRows = stagedRows.filter((r) => states.get(r.identity) === 'resolved' || states.get(r.identity) === 'settled');
+  if (closedRows.length) await deleteStaged(staging, closedRows);
+  report.swept += closedRows.length;
+  stagedRows = stagedRows.filter((r) => !closedRows.includes(r));
+  const reported = new Set(stagedRows.filter((r) => states.get(r.identity) === 'open').map((r) => r.identity));
 
   // The submitted days are read BEFORE the open sessions: a day submitted mid-run can then never count as submitted
   // without having been matched (that would call a row Unexpected too early).
   const submitted = await sessionStore.submittedDays(startDate);
   const pendingSessions = await sessionStore.listPendingMpr();
-  const ctx: PartitionContext = { submitted, outlets: OUTLET_CODES, startDate };
+  const ctx: PartitionContext = { submitted, outlets: OUTLET_CODES, startDate, reported };
 
   // Nothing new on any side: the staged rows were judged with exactly these inputs on an earlier run, so there is nothing to match.
   if (!batchKeys.length && !pendingSessions.length && !report.loaded) {
     console.log('[mpr-ingest] nothing new on either side — no-op.');
-    describeWaiting(report, stagedRows, stagedRows, ctx);
+    const waitingOnly = stagedRows.filter((r) => !reported.has(r.identity));
+    report.reportedOpen = stagedRows.length - waitingOnly.length;
+    describeWaiting(report, waitingOnly, stagedRows, ctx);
     return emptyResult({ bankFilesProcessed: stagedFiles, staging: report });
   }
 
@@ -365,8 +383,9 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
     await saveReconciledDay(s3, { businessDate, updatedAt: now, items: mergeReconciledItems(existing.items, newItems) });
   }
 
-  // Only after the accumulator is saved — the staged rows this run matched or reported are done with.
-  await deleteStaged(staging, [...partition.consumed, ...partition.emitted]);
+  // Only after the accumulator is saved — the staged rows this run matched are done with. Reported rows stay staged
+  // (recorded in the Unexpected-counts table above) until a later run matches them or an admin resolves them.
+  await deleteStaged(staging, partition.consumed);
 
   // Only after that — flag every source session that
   // was folded in without error AND has no row left genuinely open, so
@@ -392,6 +411,7 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
 
   report.consumed = partition.consumed.length;
   report.emitted = partition.emitted.length;
+  report.reportedOpen = partition.reported.length;
   describeWaiting(report, partition.waiting, stagedRows, ctx);
 
   console.log(
