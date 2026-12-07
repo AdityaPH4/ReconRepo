@@ -853,10 +853,6 @@ export interface SubmissionDayDTO {
   date: string;
   /** `null` for a future day — nothing to judge yet. */
   status: SubmissionDayStatus | null;
-  /** `red` only: a draft was started that day but never submitted. */
-  draft?: boolean;
-  /** `orange` only: the sections ("KPI tiles") still not submitted. */
-  pendingModules?: SubmissionModule[];
 }
 
 export interface OutletSubmissionsDTO {

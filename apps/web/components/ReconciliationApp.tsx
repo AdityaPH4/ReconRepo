@@ -11,7 +11,7 @@
 import type { OutletCode } from '@toit/recon-core/display';
 import type { DashboardDTO, SessionDTO } from '@toit/contracts';
 import { useState } from 'react';
-import { overdueSubmissionDays, SUBMISSION_MODULE_LABELS } from '@toit/recon-core';
+import { overdueSubmissionDays } from '@toit/recon-core';
 import { fmtEventDate } from '@toit/recon-core/display';
 import { ModalShell } from '@/components/justification/ModalShell';
 import { Dashboard } from '@/components/Dashboard';
@@ -158,23 +158,12 @@ export function ReconciliationApp() {
               {overdue.length > 0 && (
                 <div className="alert alert-warn mb-0 flex-1">
                   <span>⚠</span>
-                  <div>
+                  <span>
                     <strong>
                       Recon pending for more than 7 days — {overdue.length} day{overdue.length > 1 ? 's' : ''}:
-                    </strong>
-                    <ul className="mt-1">
-                      {overdue.map((d) => (
-                        <li key={d.date}>
-                          {fmtEventDate(d.date)} —{' '}
-                          {d.status === 'orange'
-                            ? `partly submitted; still open: ${(d.pendingModules ?? []).map((m) => SUBMISSION_MODULE_LABELS[m]).join(', ') || 'some sections'}`
-                            : d.draft
-                              ? 'files uploaded, not submitted'
-                              : 'nothing uploaded yet'}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                    </strong>{' '}
+                    {overdue.map((d) => fmtEventDate(d.date)).join(', ')}
+                  </span>
                 </div>
               )}
             </div>
