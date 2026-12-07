@@ -15,11 +15,6 @@ import { ModalShell } from '@/components/justification/ModalShell';
 import { SubmissionCalendar } from '@/components/SubmissionCalendar';
 import { ApiError, getDashboard } from '@/lib/api';
 
-const STATUS_LABEL: Record<string, string> = {
-  draft: 'Draft — not yet submitted',
-  submitted: 'Submitted',
-};
-
 function monthLabel(month: string): string {
   return new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', {
     month: 'long',
@@ -106,20 +101,12 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
     return <p className="text-body text-ink-3 mb-6">Loading dashboard…</p>;
   }
 
-  const { todayStatus, tipsMonth, openAdvances } = dashboard;
+  const { tipsMonth, openAdvances } = dashboard;
+  const recentFortnights = [...tipsMonth.periods].filter((p) => p.range.from <= dashboard.today).reverse().slice(0, 3);
   const overdue = overdueSubmissionDays([...dashboard.submissions.previousMonthDays, ...dashboard.submissions.days], dashboard.today);
 
   return (
     <div className="mb-6">
-      <div className="alert alert-info mb-4">
-        <span>ℹ</span>
-        <span>
-          {todayStatus.sessionId
-            ? `${dashboard.outlet} — today (${dashboard.today}): ${STATUS_LABEL[todayStatus.status ?? ''] ?? todayStatus.status} — grand diff ${fmt(todayStatus.grandDiff ?? 0)}`
-            : `${dashboard.outlet} — no reconciliation run for ${dashboard.today} yet.`}
-        </span>
-      </div>
-
       {overdue.length > 0 && (
         <div className="alert alert-warn mb-4">
           <span>⚠</span>
@@ -168,71 +155,7 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
           </div>
         </div>
 
-        <div className="panel">
-          <div className="panel-header">
-            <div className="panel-header-left">
-              <div className="panel-icon">🪙</div>
-              <div>
-                <p className="panel-title">Tips this month</p>
-                <p className="panel-subtitle">{monthLabel(tipsMonth.month)}</p>
-              </div>
-            </div>
-          </div>
-          <div className="p-4">
-            <p className="text-[32px] font-bold leading-tight">{fmt(tipsMonth.total)}</p>
-            <p className="text-tiny text-ink-3 mb-3">running total</p>
-
-            <div className="h-2 rounded-full bg-line overflow-hidden flex mb-4">
-              {tipsMonth.total > 0 && (
-                <>
-                  <div
-                    className="h-full bg-accent"
-                    style={{ width: `${(tipsMonth.periods[2]!.total / tipsMonth.total) * 100}%` }}
-                  />
-                  <div
-                    className="h-full bg-warn"
-                    style={{ width: `${(tipsMonth.periods[3]!.total / tipsMonth.total) * 100}%` }}
-                  />
-                </>
-              )}
-            </div>
-
-            <p className="text-tiny text-ink-3 font-semibold uppercase tracking-wide mb-1.5">Last month</p>
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              {tipsMonth.periods.slice(0, 2).map((p, i) => (
-                <div key={p.range.from} className="pick-card bg-sunken p-3">
-                  <p className="text-tiny text-ink-3 inline-flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${i === 0 ? 'bg-accent' : 'bg-warn'}`} />
-                    {halfMonthLabel(p.range)}
-                  </p>
-                  <p className="font-semibold text-body mt-1">{fmt(p.total)}</p>
-                </div>
-              ))}
-            </div>
-
-            <p className="text-tiny text-ink-3 font-semibold uppercase tracking-wide mb-1.5">This month</p>
-            <div className="grid grid-cols-2 gap-3">
-              {tipsMonth.periods.slice(2, 4).map((p, i) => (
-                <div key={p.range.from} className="pick-card bg-sunken p-3">
-                  <p className="text-tiny text-ink-3 inline-flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${i === 0 ? 'bg-accent' : 'bg-warn'}`} />
-                    {halfMonthLabel(p.range)}
-                  </p>
-                  <p className="font-semibold text-body mt-1">{fmt(p.total)}</p>
-                </div>
-              ))}
-            </div>
-            {tipsMonth.total === 0 && (
-              <p className="text-tiny text-ink-3 mt-3 flex items-start gap-1.5">
-                <span aria-hidden>ℹ</span>
-                <span>
-                  No tips recorded this month yet — this fills in automatically from the Payment Report&apos;s Tips
-                  column once a session is submitted.
-                </span>
-              </p>
-            )}
-          </div>
-        </div>
+        <SubmissionCalendar outlet={dashboard.submissions} title="Submissions" />
 
         <div className="panel">
           <div className="panel-header">
@@ -265,7 +188,45 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
           </div>
         </div>
 
-        <SubmissionCalendar outlet={dashboard.submissions} />
+
+        <div className="panel">
+          <div className="panel-header">
+            <div className="panel-header-left">
+              <div className="panel-icon">🪙</div>
+              <div>
+                <p className="panel-title">Tips</p>
+                <p className="panel-subtitle">by fortnight</p>
+              </div>
+            </div>
+          </div>
+          <div className="p-4">
+            <p className="text-[32px] font-bold leading-tight">{fmt(tipsMonth.total)}</p>
+            <p className="text-tiny text-ink-3 mb-3">running total · {monthLabel(tipsMonth.month)}</p>
+            <div className="flex flex-col">
+              {recentFortnights.map((p) => {
+                const current = p.range.from <= dashboard.today && dashboard.today <= p.range.to;
+                return (
+                  <div key={p.range.from} className={`flex items-center justify-between px-1 py-1.5 ${current ? '' : 'text-ink-3'}`}>
+                    <span className="text-body">
+                      {halfMonthLabel(current ? { from: p.range.from, to: dashboard.today } : p.range)}
+                      {current ? ' (current)' : ''}
+                    </span>
+                    <span className="font-semibold">{fmt(p.total)}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {tipsMonth.total === 0 && (
+              <p className="text-tiny text-ink-3 mt-3 flex items-start gap-1.5">
+                <span aria-hidden>ℹ</span>
+                <span>
+                  No tips recorded this month yet — this fills in automatically from the Payment Report&apos;s Tips
+                  column once a session is submitted.
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
       </div>
 
       {selectedBucket && (

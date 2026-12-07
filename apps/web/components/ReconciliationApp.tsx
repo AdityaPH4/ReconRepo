@@ -117,7 +117,19 @@ export function ReconciliationApp() {
         <SessionWorkspace session={session} onNewUpload={reset} />
       ) : (
         <main className="app-main">
+          {dashboard && (
+            <div className="mb-5">
+              <h1 className="text-lg font-semibold">Payment reconciliation</h1>
+              <p className="text-body text-ink-3">
+                {dashboard.submissions.outletName} · {dashboard.outlet} ·{' '}
+                {new Date(`${dashboard.submissions.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+              </p>
+            </div>
+          )}
+          {/* Cards on the left, the upload box and past sessions on the right (stacked on a narrow screen). */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           <Dashboard onLoad={setDashboard} />
+          <div>
           <UploadPanel
             files={files}
             onFilesChange={setFiles}
@@ -135,6 +147,8 @@ export function ReconciliationApp() {
             onOutletChange={setOutlet}
           />
           <PastSessionsList />
+          </div>
+          </div>
         </main>
       )}
     </>

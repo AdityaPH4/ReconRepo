@@ -82,7 +82,7 @@ function monthLabel(month: string): string {
   });
 }
 
-export function SubmissionCalendar({ outlet }: { outlet: OutletSubmissionsDTO }) {
+export function SubmissionCalendar({ outlet, title }: { outlet: OutletSubmissionsDTO; title?: string }) {
   const [showPrevious, setShowPrevious] = useState(false);
   const activeMonth = showPrevious ? outlet.previousMonth : outlet.month;
   const activeDays = showPrevious ? outlet.previousMonthDays : outlet.days;
@@ -99,7 +99,7 @@ export function SubmissionCalendar({ outlet }: { outlet: OutletSubmissionsDTO })
         <div className="panel-header-left">
           <div className="panel-icon">📅</div>
           <div>
-            <p className="panel-title">{outlet.outletName}</p>
+            <p className="panel-title">{title ?? outlet.outletName}</p>
             <p className="panel-subtitle">
               {doneCount} submitted
               {flaggedCount > 0 ? (
