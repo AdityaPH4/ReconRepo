@@ -333,12 +333,69 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(upi.map((u) => [u._match, u._matchBy]), [['settled', 'Amount + Date']]);
   });
 
-  it('reads a bank that is not staged yet in memory and moves its file after the run, as before', async () => {
+  // Pinelabs' daily report covers every outlet: sheet "Trxn details", a grouping row, then the real header row.
+  function pinelabsFile(rows: Array<{ rrn: string; amount: number; txnDate: string }>): Buffer {
+    const aoa = [
+      ['Store details', null, 'Transaction details'],
+      ['Store Name', 'Store ID', 'RRN number', 'Gross Txn Amount', 'Txn Date', 'Settlement Date'],
+      ...rows.map((r) => ['Toit- Bangalore', 'S1', r.rrn, r.amount, r.txnDate, '2026-11-18']),
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Trxn details');
+    return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  }
+  const dropPinelabs = (s3: FakeS3, n: number, rows: Parameters<typeof pinelabsFile>[0]) =>
+    s3.put(`${PENDING}u${n}_261118_0530_Ph4food_beveragesprivatelimited_POS_AuthMerchantMpr.xlsx`, pinelabsFile(rows));
+
+  it('holds a Pinelabs payment until its POS day is submitted, then settles it (BLRT 4 Dec: file read 29 minutes before the day was submitted)', async () => {
     const s3 = new FakeS3();
-    s3.put(`${PENDING}u7_FTD_301126_POS_ConsolidatedMerchantMpr.xlsx`, kotakFile([{ rrn: '700000000007', txnDate: '16-NOV-2026' }]));
-    const res = await run(s3);
-    assert.equal(res.ranReconciliation, true);
+    dropPinelabs(s3, 1, [{ rrn: '633890021417', amount: 500, txnDate: '16-Nov-26' }]);
+
+    const first = await run(s3);
+    assert.equal(first.staging.loaded, 1);
+    assert.equal(first.staging.emitted, 0); // not Unexpected: BLRT's 16 Nov isn't submitted yet
+    assert.equal((await getMprStagingStore().listAll()).length, 1);
     assert.deepEqual([s3.keys('mpr-inbound/pending/').length, s3.keys('mpr-inbound/processed/').length], [0, 1]);
+
+    await submitDay(posDay('blrt-16-dcc', 'BLRT', '2026-11-16', ['633890021417'], 'RBL_DCC'));
+    const second = await run(s3);
+    assert.equal(second.staging.consumed, 1);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    const stored = await getMprSessionStore().get(second.mprSessionId!);
+    assert.deepEqual(stored!.result.settled.map((r) => r.rrn), ['633890021417']);
+    assert.equal(stored!.result.unexpected.length, 0);
+  });
+
+  it('calls a Pinelabs payment Unexpected only once every outlet has submitted its day and the day before (the file names no outlet)', async () => {
+    const s3 = new FakeS3();
+    dropPinelabs(s3, 2, [{ rrn: '633800000002', amount: 750, txnDate: '16-Nov-26' }]);
+    for (const o of ['BLRT', 'PUNT']) for (const d of ['2026-11-15', '2026-11-16']) await submitDay(posDay(`pl-${o}-${d}`, o, d, []));
+
+    assert.equal((await run(s3)).staging.emitted, 0); // BAGT hasn't submitted
+
+    for (const d of ['2026-11-15', '2026-11-16']) await submitDay(posDay(`pl-BAGT-${d}`, 'BAGT', d, []));
+    const emit = await run(s3);
+    assert.equal(emit.staging.emitted, 1);
+    const stored = await getMprSessionStore().get(emit.mprSessionId!);
+    assert.deepEqual(stored!.result.unexpected.map((u) => [u._source, u.rrn, u.mprAmount]), [['PINELABS', '633800000002', 750]]);
+  });
+
+  it('holds a Payment Link payment the same way, matched by Auth Code = SG Txn ID', async () => {
+    const s3 = new FakeS3();
+    s3.put(
+      `${PENDING}u3_HDFC_Payment_Link_Report.csv`,
+      ['TID,SG MID,Merchant Order ID,SG Txn ID,SG Refund ID,Txn Date,Settlement Date,Txn Type,Txn Amount', 'T1,M1,00008,77734-00008-1,,2026-11-16 21:15:09,2026-11-17,SALE,5000.00'].join('\n'),
+    );
+    const first = await run(s3);
+    assert.deepEqual([first.staging.loaded, first.staging.emitted], [1, 0]);
+
+    const day = posDay('punt-16-link', 'PUNT', '2026-11-16', []);
+    (day.snapshot as unknown as { settlementLedger: unknown[] }).settlementLedger = [
+      { acquirer: 'HDFC_LINK', rrn: '000000000008', authCode: '77734000081', plAmount: 5000, outlet: 'PUNT', posOrderNo: '00008', plDate: '2026-11-16 21:15:09' },
+    ];
+    await submitDay(day);
+    const second = await run(s3);
+    assert.equal(second.staging.consumed, 1);
     assert.deepEqual(await getMprStagingStore().listAll(), []);
   });
 

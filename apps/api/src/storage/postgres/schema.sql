@@ -230,3 +230,13 @@ CREATE TABLE IF NOT EXISTS recon.mpr_stage_amex (
   data JSONB NOT NULL,
   PRIMARY KEY (identity, occurrence)
 );
+
+-- Pinelabs and HDFC Payment Link reports cover every outlet and name no terminal: outlet stays null, so a row waits on every outlet's POS day.
+CREATE TABLE IF NOT EXISTS recon.mpr_stage_pinelabs (
+  seq BIGSERIAL, identity TEXT NOT NULL, occurrence INTEGER NOT NULL, rrn TEXT, txn_date TEXT, terminal TEXT NOT NULL DEFAULT '', outlet TEXT,
+  file_name TEXT NOT NULL, loaded_at TIMESTAMPTZ NOT NULL DEFAULT now(), data JSONB NOT NULL, PRIMARY KEY (identity, occurrence)
+);
+CREATE TABLE IF NOT EXISTS recon.mpr_stage_hdfc_link (
+  seq BIGSERIAL, identity TEXT NOT NULL, occurrence INTEGER NOT NULL, rrn TEXT, txn_date TEXT, terminal TEXT NOT NULL DEFAULT '', outlet TEXT,
+  file_name TEXT NOT NULL, loaded_at TIMESTAMPTZ NOT NULL DEFAULT now(), data JSONB NOT NULL, PRIMARY KEY (identity, occurrence)
+);

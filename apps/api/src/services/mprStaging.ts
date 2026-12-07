@@ -16,8 +16,14 @@ import type { AdapterKey, AmexMprRow, MatchResult, MprRow, ParsedMprFile, Unexpe
 import type { StagedBank, StagedRow, StagedRowInput } from '../storage/types.js';
 import { addDays, classifyFile, outletOfTerminal } from './mailFetchLedger.js';
 
-/** Banks whose files go through staging, by the adapter the file resolves to (AMEX: from its contents — see `mprIngestService.ts`). */
-export const STAGED_ADAPTERS: Partial<Record<AdapterKey, StagedBank>> = { KOTAK: 'kotak', HDFC_UPI: 'hdfc_upi', HDFC_CARD: 'hdfc_card', AMEX: 'amex' };
+/**
+ * Banks whose files go through staging, by the adapter the file resolves to (AMEX: from its contents — see `mprIngestService.ts`).
+ * Every bank: a file read before its POS day is submitted would otherwise call its rows Unexpected and strand the sales as
+ * Not in MPR for good (BLRT 4 Dec: Pinelabs' file was read 29 minutes before the day was submitted).
+ */
+export const STAGED_ADAPTERS: Partial<Record<AdapterKey, StagedBank>> = {
+  KOTAK: 'kotak', HDFC_UPI: 'hdfc_upi', HDFC_CARD: 'hdfc_card', AMEX: 'amex', PINELABS: 'pinelabs', HDFC_LINK: 'hdfc_link',
+};
 
 /** The match engine's own row identity (`engine/match.ts`) — what makes two rows "the same row" across files. */
 export const rowIdentity = (r: Pick<MprRow, '_source' | 'rrn' | 'grossAmount' | 'txnDateRaw' | 'txnDate' | 'settlementDate'>): string =>
@@ -44,9 +50,11 @@ export function readableDate(s: string | null | undefined): string | null {
  */
 export function toStagedRows(parsed: ParsedMprFile, bank: StagedBank, originalName: string, startDate: string): StagedRowInput[] {
   const amex = bank === 'amex';
-  // An AMEX export names no terminal or outlet, so its rows wait on every outlet's POS day (see `missingDays`).
-  const terminal = amex ? '' : classifyFile(originalName)?.terminal ?? '';
-  const outlet = amex ? null : outletOfTerminal(bank, terminal);
+  // AMEX, Pinelabs and Payment Link files cover every outlet and name no terminal, so their rows wait on every outlet's POS day (see `missingDays`).
+  // shortcut: Pinelabs rows carry a Store Name that could name the outlet and shorten the wait; read it if late outlets hold rows back too long.
+  const terminalBank = bank === 'kotak' || bank === 'hdfc_upi' || bank === 'hdfc_card' ? bank : null;
+  const terminal = terminalBank ? classifyFile(originalName)?.terminal ?? '' : '';
+  const outlet = terminalBank ? outletOfTerminal(terminalBank, terminal) : null;
   const seen = new Map<string, number>();
   const out: StagedRowInput[] = [];
   for (const row of parsed.rows) {

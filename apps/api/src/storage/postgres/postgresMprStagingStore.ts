@@ -8,6 +8,7 @@ import type { MprStagingStore, StagedBank, StagedRow } from '../types.js';
 
 const TABLE: Record<StagedBank, string> = {
   kotak: 'recon.mpr_stage_kotak', hdfc_upi: 'recon.mpr_stage_hdfc_upi', hdfc_card: 'recon.mpr_stage_hdfc_card', amex: 'recon.mpr_stage_amex',
+  pinelabs: 'recon.mpr_stage_pinelabs', hdfc_link: 'recon.mpr_stage_hdfc_link',
 };
 const BANKS = Object.keys(TABLE) as StagedBank[];
 /** Rows per INSERT — a requeued month of files stays a sane statement size. */
