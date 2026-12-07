@@ -22,7 +22,9 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
   const [phone, setPhone] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [notes, setNotes] = useState('');
-  const [isCoverCharge, setIsCoverCharge] = useState(false);
+  // The first step is mandatory: which kind of advance this is decides the form that follows.
+  const [kind, setKind] = useState<'event' | 'cover' | null>(null);
+  const [voucherCode, setVoucherCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,6 +39,10 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
       setError('Event date is required.');
       return;
     }
+    if (kind === 'cover' && !/^\d{6}$/.test(voucherCode)) {
+      setError('Voucher code must be exactly 6 digits.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -49,7 +55,8 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
         eventDate,
         notes: notes.trim() || null,
         rrn: request.rrn ?? null,
-        isCoverCharge,
+        isCoverCharge: kind === 'cover',
+        voucherCode: kind === 'cover' ? voucherCode : null,
       });
       onSaved(updated);
     } catch (err) {
@@ -59,9 +66,36 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
     }
   }
 
+  if (kind === null) {
+    return (
+      <ModalShell
+        title="💰 Advance Received"
+        onClose={onClose}
+        footer={
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+        }
+      >
+        <p className="text-body mb-3">
+          Amount: <strong>{fmt(request.amount)}</strong>
+        </p>
+        <p className="text-body mb-3">What kind of advance is this?</p>
+        <div className="flex gap-3">
+          <button type="button" className="btn flex-1" onClick={() => setKind('event')}>
+            Event Advance
+          </button>
+          <button type="button" className="btn flex-1" onClick={() => setKind('cover')}>
+            Cover Charges Advance
+          </button>
+        </div>
+      </ModalShell>
+    );
+  }
+
   return (
     <ModalShell
-      title="💰 Advance Received"
+      title={kind === 'cover' ? '💰 Advance Received — Cover Charges' : '💰 Advance Received — Event'}
       onClose={onClose}
       footer={
         <>
@@ -104,10 +138,20 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
       />
       <label className="field-label">Notes</label>
       <textarea className="field-input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      <label className="flex items-center gap-2 mt-3 text-body">
-        <input type="checkbox" checked={isCoverCharge} onChange={(e) => setIsCoverCharge(e.target.checked)} />
-        This is a cover charge
-      </label>
+      {kind === 'cover' && (
+        <>
+          <label className="field-label mt-3">Voucher Code * <span className="hint">6 digits</span></label>
+          <input
+            className="field-input"
+            inputMode="numeric"
+            maxLength={6}
+            pattern="\d{6}"
+            placeholder="000000"
+            value={voucherCode}
+            onChange={(e) => setVoucherCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          />
+        </>
+      )}
     </ModalShell>
   );
 }

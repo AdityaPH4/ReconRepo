@@ -439,8 +439,10 @@ export interface RecordAdvanceRequest {
   notes?: string | null;
   /** The UPI tab's 12-digit RRN, when this advance was recorded from there — a real, identifiable transaction. */
   rrn?: string | null;
-  /** Ticked when the advance is a cover charge rather than an event booking. */
+  /** Chosen in the first step of the pop-up: a cover charge (needs `voucherCode`) rather than an event advance. */
   isCoverCharge?: boolean;
+  /** Cover charges only: the voucher's 6-digit code. */
+  voucherCode?: string | null;
 }
 
 /**

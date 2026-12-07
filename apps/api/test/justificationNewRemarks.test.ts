@@ -40,15 +40,25 @@ describe('Unused Cover Charge', () => {
   });
 });
 
-describe('Advance Received: cover charge', () => {
+describe('Advance Received: event advance or cover charge', () => {
   const ctx = { sessionId: 's1', outlet: 'PUNT' as const, businessDate: '2026-11-20', allItems: [] };
   const base = { source: 'cash' as const, targetKey: null, amount: 1000, custName: 'Table 12', eventDate: '2026-11-21' };
+  const record = (extra: Record<string, unknown>) => recordAdvance(emptyJustificationState(), { ...base, ...extra }, ctx).draftAdvances[0]!;
 
-  it('keeps the cover-charge tick on the advance', () => {
-    assert.equal(recordAdvance(emptyJustificationState(), { ...base, isCoverCharge: true }, ctx).draftAdvances[0]!.isCoverCharge, true);
+  it('keeps the cover-charge flag and its 6-digit voucher code on the advance', () => {
+    const a = record({ isCoverCharge: true, voucherCode: '048213' });
+    assert.deepEqual([a.isCoverCharge, a.voucherCode], [true, '048213']);
   });
 
-  it('leaves an ordinary advance unticked', () => {
-    assert.equal(recordAdvance(emptyJustificationState(), base, ctx).draftAdvances[0]!.isCoverCharge, false);
+  it('refuses a cover charge without a voucher code, or with one that is not exactly 6 digits', () => {
+    for (const bad of [undefined, '', '12345', '1234567', '12 456', 'ABC123']) {
+      assert.throws(() => record({ isCoverCharge: true, voucherCode: bad }), /6-digit voucher code/, `${bad} should be refused`);
+    }
+  });
+
+  it('an event advance is unflagged and keeps no voucher code, even if one is sent', () => {
+    const a = record({ isCoverCharge: false, voucherCode: '048213' });
+    assert.deepEqual([a.isCoverCharge, a.voucherCode ?? null], [false, null]);
+    assert.equal(record({}).isCoverCharge, false);
   });
 });

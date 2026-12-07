@@ -137,7 +137,7 @@ export function buildReportHtml(snapshot: Snapshot): string {
   const advOpenRows = openAdvances
     .map(
       (a) =>
-        `<tr><td>${esc(a.custName)}${a.isCoverCharge ? ' <span style="color:#7c3aed;font-size:11px">· Cover charge</span>' : ''}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
+        `<tr><td>${esc(a.custName)}${a.isCoverCharge ? ` <span style="color:#7c3aed;font-size:11px">· Cover charge${a.voucherCode ? ` ${esc(a.voucherCode)}` : ''}</span>` : ''}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
     )
     .join('');
   const advRepoById = new Map(snapshot.advances.repository.map((a) => [a.id, a]));

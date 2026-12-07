@@ -176,7 +176,7 @@ export function AdvancesManagementPage() {
                     {isAdmin && <td>{r.advance.outlet}</td>}
                     <td>
                       {r.advance.custName}
-                      {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge</span>}
+                      {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge{r.advance.voucherCode ? ` · ${r.advance.voucherCode}` : ''}</span>}
                       {r.advance.phone && <span className="text-ink-3 text-tiny"> · {r.advance.phone}</span>}
                     </td>
                     <td className="mono">{fmtEventDate(r.advance.eventDate)}</td>
@@ -228,7 +228,7 @@ export function AdvancesManagementPage() {
                       {isAdmin && <td>{r.advance.outlet}</td>}
                       <td>
                         {r.advance.custName}
-                        {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge</span>}
+                        {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge{r.advance.voucherCode ? ` · ${r.advance.voucherCode}` : ''}</span>}
                       </td>
                       <td className="mono">{fmtEventDate(r.advance.eventDate)}</td>
                       <td className="num">{fmt(r.advance.originalAmount)}</td>
