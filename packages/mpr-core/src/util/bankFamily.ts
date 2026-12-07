@@ -11,6 +11,8 @@ export function bankFamily(acquirer: string | null | undefined): BankFamily {
   if (acquirer === 'AMEX') return 'amex';
   if (/^KOTAK/i.test(acquirer ?? '')) return 'kotak';
   if (acquirer === 'HDFC UPI') return 'hdfc_upi';
+  // Acquirer exactly "HDFC" is HDFC card payments on the terminal (settled by HDFC's card PDFs). The key's old name is kept
+  // because it is stored in the counter tables; it is shown as "HDFC Card".
   if (acquirer === 'HDFC') return 'hdfc_dynamic';
   if (acquirer === 'HDFC_LINK') return 'hdfc_link';
   return 'pinelabs';
