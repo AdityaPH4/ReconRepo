@@ -11,6 +11,9 @@
 import type { OutletCode } from '@toit/recon-core/display';
 import type { DashboardDTO, SessionDTO } from '@toit/contracts';
 import { useState } from 'react';
+import { overdueSubmissionDays, SUBMISSION_MODULE_LABELS } from '@toit/recon-core';
+import { fmtEventDate } from '@toit/recon-core/display';
+import { ModalShell } from '@/components/justification/ModalShell';
 import { Dashboard } from '@/components/Dashboard';
 import { Header } from '@/components/Header';
 import { PastSessionsList } from '@/components/PastSessionsList';
@@ -105,25 +108,75 @@ export function ReconciliationApp() {
     setApprovalBlock(null);
   }
 
+  const [showPastSessions, setShowPastSessions] = useState(false);
+  const overdue = dashboard ? overdueSubmissionDays([...dashboard.submissions.previousMonthDays, ...dashboard.submissions.days], dashboard.today) : [];
   const subtitle = session
     ? `Business date: ${session.meta.businessDate ?? '—'}`
     : 'Upload files to begin';
 
   return (
     <>
-      <Header meta={session?.meta ?? null} subtitle={subtitle} />
+      <Header
+        meta={session?.meta ?? null}
+        subtitle={subtitle}
+        actions={
+          !session && (
+            <button type="button" className="btn btn-sm ml-3" onClick={() => setShowPastSessions(true)}>
+              Past sessions
+            </button>
+          )
+        }
+      />
+      {showPastSessions && (
+        <ModalShell
+          wide
+          title="Past sessions"
+          onClose={() => setShowPastSessions(false)}
+          footer={
+            <button type="button" className="btn" onClick={() => setShowPastSessions(false)}>
+              Close
+            </button>
+          }
+        >
+          <PastSessionsList />
+        </ModalShell>
+      )}
 
       {session ? (
         <SessionWorkspace session={session} onNewUpload={reset} />
       ) : (
         <main className="app-main">
           {dashboard && (
-            <div className="mb-5">
-              <h1 className="text-lg font-semibold">Payment reconciliation</h1>
-              <p className="text-body text-ink-3">
-                {dashboard.submissions.outletName} · {dashboard.outlet} ·{' '}
-                {new Date(`${dashboard.submissions.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
-              </p>
+            <div className="mb-5 flex flex-col lg:flex-row lg:items-start gap-4">
+              <div className="shrink-0">
+                <h1 className="text-lg font-semibold">Payment reconciliation</h1>
+                <p className="text-body text-ink-3">
+                  {dashboard.submissions.outletName} · {dashboard.outlet} ·{' '}
+                  {new Date(`${dashboard.submissions.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}
+                </p>
+              </div>
+              {overdue.length > 0 && (
+                <div className="alert alert-warn mb-0 flex-1">
+                  <span>⚠</span>
+                  <div>
+                    <strong>
+                      Recon pending for more than 7 days — {overdue.length} day{overdue.length > 1 ? 's' : ''}:
+                    </strong>
+                    <ul className="mt-1">
+                      {overdue.map((d) => (
+                        <li key={d.date}>
+                          {fmtEventDate(d.date)} —{' '}
+                          {d.status === 'orange'
+                            ? `partly submitted; still open: ${(d.pendingModules ?? []).map((m) => SUBMISSION_MODULE_LABELS[m]).join(', ') || 'some sections'}`
+                            : d.draft
+                              ? 'files uploaded, not submitted'
+                              : 'nothing uploaded yet'}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {/* Cards on the left, the upload box and past sessions on the right (stacked on a narrow screen). */}
@@ -146,7 +199,6 @@ export function ReconciliationApp() {
             outlet={outlet}
             onOutletChange={setOutlet}
           />
-          <PastSessionsList />
           </div>
           </div>
         </main>

@@ -5,7 +5,7 @@
  */
 
 import type { OutletSubmissionsDTO, SessionListItemDTO, SubmissionDayDTO, SubmissionDayStatus } from '@toit/contracts';
-import type { OutletCode } from '@toit/recon-core';
+import { SUBMISSION_MODULES, type OutletCode } from '@toit/recon-core';
 
 export function daysInMonth(month: string): number {
   const [year, mon] = month.split('-').map(Number);
@@ -47,7 +47,13 @@ function buildMonthDays(sessions: readonly SessionListItemDTO[], month: string, 
         status = 'red';
       }
     }
-    days.push({ date, status });
+    const session = date > today ? undefined : byDate.get(date);
+    days.push({
+      date,
+      status,
+      ...(status === 'red' && session ? { draft: true } : {}),
+      ...(status === 'orange' && session ? { pendingModules: SUBMISSION_MODULES.filter((m) => !session.submittedModules.includes(m)) } : {}),
+    });
   }
   return days;
 }

@@ -8,7 +8,10 @@ export function ModalShell({
   onClose,
   children,
   footer,
+  wide,
 }: {
+  /** A wider sheet for tables (e.g. Past sessions). */
+  wide?: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
@@ -16,7 +19,7 @@ export function ModalShell({
 }) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className={wide ? 'modal modal-wide' : 'modal'} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3 className="text-body font-semibold">{title}</h3>
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">

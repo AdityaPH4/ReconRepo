@@ -26,11 +26,11 @@ export const SUBMISSION_MODULES = [
 export type SubmissionModule = (typeof SUBMISSION_MODULES)[number];
 
 export const SUBMISSION_MODULE_LABELS: Record<SubmissionModule, string> = {
-  pinelabs: 'Pinelabs',
+  pinelabs: 'EDC',
   cash: 'Cash',
-  upi: 'HDFC / Kotak UPI',
+  upi: 'Static UPI',
   bank: 'Bank Transfer',
-  hdfc_link: 'HDFC Link',
+  hdfc_link: 'Payment Link',
   bills: 'Bills on Hold',
   advances: 'Advances',
 };
