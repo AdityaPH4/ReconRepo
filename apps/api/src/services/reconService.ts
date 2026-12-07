@@ -27,12 +27,12 @@ import {
   grandTotals,
   HdfcStatementFormatError,
   isMaterial,
-  isoToCivil,
   money,
   OUTLET_NAMES,
   parseHdfcStatement,
   parsePaymentLinkStatement,
   parsePaymentReport,
+  reportBusinessDate,
   parsePaymentSummary,
   parseSaleSummaryDrawerSection,
   parseSaleSummarySalesSection,
@@ -85,15 +85,6 @@ export interface RunInputFiles {
    * logic unchanged.
    */
   gmOutlet?: OutletCode;
-  /**
-   * GM-facing fallback (`yyyy-mm-dd`) for a zero-transaction upload, where
-   * the Payment Report has no rows to read a date from. Only takes effect
-   * when the file itself yields no date — it never overrides a
-   * successfully file-derived one, so an ordinary upload can carry a
-   * stale/irrelevant value here with no effect. Unlike `outletOverride`,
-   * not admin-only: a closed-outlet day is a GM's own call to make.
-   */
-  businessDateOverride?: string;
 }
 
 export interface RunOutcome {
@@ -150,30 +141,21 @@ export async function runReconciliation(files: RunInputFiles): Promise<RunOutcom
       `Unrecognized payment method(s) in the Payment Report: ${unrecognizedNames.join(', ')}. Add support for them or check for a typo before re-uploading.`,
     );
   }
-  let effectiveBizDate = bizDate;
-  if (!bizDate) {
-    // Zero PR rows (or, rarer, rows present but every date cell
-    // unparseable) both share the same defect: no business date to key
-    // the session, the sequence gate, or the snapshot on. A manual
-    // override is the only fallback — there is nowhere else in the file
-    // to read a date from.
-    const override = files.businessDateOverride ? isoToCivil(files.businessDateOverride) : null;
-    if (files.businessDateOverride && !override) {
-      throw new BadRequestError(`Invalid business date "${files.businessDateOverride}" — expected yyyy-mm-dd.`);
-    }
-    if (override) {
-      effectiveBizDate = override;
-      warnings.push(
-        `No business date could be read from the Payment Report (0 transaction rows) — using the manually entered business date ${files.businessDateOverride} instead. Verify this is correct before submitting.`,
-      );
-    } else {
-      throw new BusinessDateRequiredError(
-        'Could not determine a business date — the Payment Report has no rows to read one from. ' +
-          'If this is a zero-transaction/closed day, enter the business date manually and try again.',
-      );
-    }
+  // The business day is what the files say they cover (the "From : … To : …" top line of the Payment Report and the Sale
+  // Summary), never the day they were uploaded and never anything typed in: files for the 21st uploaded on the 27th are the
+  // 21st. A report covering several days, or two files for different days, is refused. Only an older export with no top line
+  // falls back to the first transaction's date.
+  const sumText = files.sum ? files.sum.buffer.toString('utf8') : null;
+  const reported = reportBusinessDate(files.pr.buffer.toString('utf8'), sumText);
+  if (reported.problem) throw new BadRequestError(reported.problem);
+  const effectiveBizDate = reported.date ?? bizDate;
+  if (!effectiveBizDate) {
+    throw new BusinessDateRequiredError(
+      'Could not determine the business date — neither file has its "From : … To : …" top line and the Payment Report has no transactions to read a date from. ' +
+        'Export the Payment Report and Sale Summary again from the POS and upload them.',
+    );
   }
-  const win = buildWin(effectiveBizDate!);
+  const win = buildWin(effectiveBizDate);
 
   // 3. Terminal rows, filtered through the window.
   const { inside, filtered } = await parseTransactionsZip(files.zip.buffer, win);

@@ -41,7 +41,6 @@ export function ReconciliationApp() {
   // date) sticks. Left as-is across a Clear, same reasoning as `outlet`
   // above — it's inert on any file that already carries its own date, so
   // staleness after a Clear is harmless.
-  const [businessDateOverride, setBusinessDateOverride] = useState<string | undefined>(undefined);
 
   async function run() {
     if (!files.pr || !files.zip) return;
@@ -69,7 +68,6 @@ export function ReconciliationApp() {
         hdfc: files.hdfc,
         hdfc_link: files.hdfc_link,
         outlet,
-        businessDateOverride,
       });
       setSession(dto);
     } catch (err) {
@@ -119,12 +117,7 @@ export function ReconciliationApp() {
         <SessionWorkspace session={session} onNewUpload={reset} />
       ) : (
         <main className="app-main">
-          <Dashboard
-            onLoad={(d) => {
-              setDashboard(d);
-              setBusinessDateOverride((prev) => prev ?? d.today);
-            }}
-          />
+          <Dashboard onLoad={setDashboard} />
           <UploadPanel
             files={files}
             onFilesChange={setFiles}
@@ -140,9 +133,6 @@ export function ReconciliationApp() {
             onRequestApproval={askForApproval}
             outlet={outlet}
             onOutletChange={setOutlet}
-            businessDateOverride={businessDateOverride}
-            onBusinessDateOverrideChange={setBusinessDateOverride}
-            suggestedBusinessDate={dashboard?.today ?? null}
           />
           <PastSessionsList />
         </main>

@@ -112,6 +112,8 @@ export { cell, headerIndex, parseCSV } from './util/csv.js';
 
 // ── Parsers ───────────────────────────────────────────────────────────────
 export { parsePaymentReport } from './parsers/paymentReport.js';
+export { readReportPeriod, reportBusinessDate } from './parsers/reportPeriod.js';
+export type { ReportDate, ReportPeriod } from './parsers/reportPeriod.js';
 export { findUnsettledSuccessRows, parseTransactionsZip } from './parsers/transactionsZip.js';
 export {
   parsePaymentSummary,

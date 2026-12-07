@@ -117,14 +117,6 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
     // existing detect/override path if that assumption is ever violated.
     const gmOutlet = req.user.role === 'gm' ? (req.user.outlet ?? undefined) : undefined;
 
-    // GM-facing fallback for a zero-transaction upload — see
-    // `RunInputFiles.businessDateOverride`'s own doc comment. No role
-    // gate, unlike outlet: a closed-outlet day is a GM's own call.
-    const businessDateOverride =
-      typeof req.body.businessDateOverride === 'string' && req.body.businessDateOverride.trim()
-        ? req.body.businessDateOverride.trim()
-        : undefined;
-
     const outcome = await runReconciliation({
       pr: { buffer: pr!.buffer, originalName: pr!.originalname },
       zip: { buffer: zip!.buffer, originalName: zip!.originalname },
@@ -133,7 +125,6 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
       ...(hdfc_link ? { hdfcLink: { buffer: hdfc_link.buffer, originalName: hdfc_link.originalname } } : {}),
       ...(outletOverride ? { outletOverride } : {}),
       ...(gmOutlet ? { gmOutlet } : {}),
-      ...(businessDateOverride ? { businessDateOverride } : {}),
     });
 
     // Resubmitting an already-submitted date goes through two stacked

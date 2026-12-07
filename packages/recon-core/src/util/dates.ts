@@ -216,13 +216,13 @@ export function todayIsoIST(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: IST_TIMEZONE }).format(now);
 }
 
-/** A `CivilDate` as `dd MMM yyyy`, for the header line. */
 /** Business days still not (fully) submitted more than `olderThanDays` days later — red (nothing) or orange (partly) on the submissions calendar — oldest first. */
 export function overdueSubmissionDays<T extends { date: string; status: string | null }>(days: readonly T[], today: string, olderThanDays = 7): T[] {
   const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - olderThanDays * 86_400_000).toISOString().slice(0, 10);
   return days.filter((d) => (d.status === 'red' || d.status === 'orange') && d.date < cutoff).sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** A `CivilDate` as `dd MMM yyyy`, for the header line. */
 export function fmtCivil(bd: CivilDate): string {
   return istDate(bd.y, bd.m, bd.d, 12).toLocaleDateString('en-IN', {
     day: '2-digit',
