@@ -131,6 +131,8 @@ export const BANK_NAMES = ['bank transfer'];
 // "HDFC Payment Link", not the assumed "HDFC Link". Substring-matched (like
 // Bank/Pinelabs) rather than exact, so either wording is accepted.
 export const HDFC_LINK_NAMES = ['hdfc payment link', 'hdfc link'];
+// Digitory's online payments — exact match, like Cash/UPI.
+export const DIGITORY_NAMES = ['payment_gateway'];
 
 /**
  * Routes a Payment Report `paymentName` to its panel.
@@ -149,6 +151,7 @@ export function routePayName(pn: string | null | undefined): Tab {
   if (BILLS_NAMES.some((x) => n.includes(x))) return 'bills';
   if (BANK_NAMES.some((x) => n.includes(x))) return 'bank';
   if (HDFC_LINK_NAMES.some((x) => n.includes(x))) return 'hdfc_link';
+  if (DIGITORY_NAMES.includes(n)) return 'digitory';
   return 'other';
 }
 
@@ -274,6 +277,14 @@ export const FRS_METHODS: FrsMethod[] = [
     // export using the shorter "HDFC Link" wording still resolves.
     prKeys: ['HDFC Payment Link', 'HDFC Link'],
     sumKeys: ['HDFC Payment Link', 'HDFC Link'],
+  },
+  {
+    label: 'Digitory',
+    // Conditional, same as HDFC Link: matched by Auth Code against an uploaded Digitory Report, else the Sale
+    // Summary's own `PAYMENT_GATEWAY` line.
+    sourceType: 'conditional',
+    prKeys: ['PAYMENT_GATEWAY'],
+    sumKeys: ['PAYMENT_GATEWAY'],
   },
   {
     label: 'Gift From Toit',

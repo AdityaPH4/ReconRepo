@@ -21,7 +21,7 @@ import { JustificationProvider } from '@/components/justification/JustificationP
 import { AdvancesPanel } from '@/components/panels/AdvancesPanel';
 import { AggregatePanel } from '@/components/panels/AggregatePanel';
 import { BillsOnHoldPanel } from '@/components/panels/BillsOnHoldPanel';
-import { HdfcLinkPanel } from '@/components/panels/HdfcLinkPanel';
+import { DigitoryPanel, HdfcLinkPanel } from '@/components/panels/HdfcLinkPanel';
 import { HdfcUpiPanel } from '@/components/panels/HdfcUpiPanel';
 import { PinelabsPanel } from '@/components/panels/PinelabsPanel';
 
@@ -211,6 +211,21 @@ function TransactionView({
           )}
         </>
       )}
+
+      {panel === 'digitory' &&
+        (result.digitoryStmt ? (
+          <DigitoryPanel digitoryStmt={result.digitoryStmt} />
+        ) : (
+          <>
+            <AggregateJustificationPanel source="digitory" title="Digitory" diff={totals.digitory?.diff ?? null} />
+            <AggregatePanel
+              title="Digitory"
+              totals={totals.digitory ?? { prTotal: 0, summaryTotal: null, diff: null }}
+              rows={result.digitory ?? []}
+              note="No Digitory Report uploaded — Digitory compares the Payment Report total with the Sales Summary's PAYMENT_GATEWAY line."
+            />
+          </>
+        ))}
 
       {panel === 'bills' && <BillsOnHoldPanel rows={result.bills} totals={totals.bills} />}
 

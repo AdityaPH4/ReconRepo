@@ -19,6 +19,7 @@ export const SUBMISSION_MODULES = [
   'upi',
   'bank',
   'hdfc_link',
+  'digitory',
   'bills',
   'advances',
 ] as const;
@@ -31,6 +32,7 @@ export const SUBMISSION_MODULE_LABELS: Record<SubmissionModule, string> = {
   upi: 'Static UPI',
   bank: 'Bank Transfer',
   hdfc_link: 'Payment Link',
+  digitory: 'Digitory',
   bills: 'Bills on Hold',
   advances: 'Advances',
 };
@@ -43,6 +45,8 @@ const SOURCE_MODULE: Partial<Record<JustificationSource, SubmissionModule>> = {
   bank: 'bank',
   hdfc_link: 'hdfc_link',
   hdfc_link_stmt: 'hdfc_link',
+  digitory: 'digitory',
+  digitory_stmt: 'digitory',
   boh: 'bills',
 };
 
@@ -67,10 +71,12 @@ export function moduleForEntry(entry: Pick<JustificationEntry, 'source' | 'remar
  * pairing endpoint) belongs to, purely from its id prefix — `items.ts`'s
  * own globalId scheme already partitions this cleanly: HDFC Static UPI ids
  * always start with `U` (UPOS/USTMT/UMM/UDUP), HDFC Link ids always start
- * with `L` (LPOS/LSTMT/LMM/LDUP), and every Pinelabs id (POS/PL/MM/DUP/
- * ADP/ADPL) starts with neither — so no item lookup is needed.
+ * with `L` (LPOS/LSTMT/LMM/LDUP), Digitory ids with `DG` (DGPOS/DGSTMT/
+ * DGMM/DGDUP), and every Pinelabs id (POS/PL/MM/DUP/ADP/ADPL) starts with
+ * none of those — so no item lookup is needed.
  */
 export function moduleForResolvableId(globalId: string): SubmissionModule {
+  if (globalId.startsWith('DG')) return 'digitory';
   if (globalId.startsWith('U')) return 'upi';
   if (globalId.startsWith('L')) return 'hdfc_link';
   return 'pinelabs';

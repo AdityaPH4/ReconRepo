@@ -34,6 +34,8 @@ function isModuleResolved(gate: SubmitGateDTO, module: SubmissionModuleDTO): boo
       return gate.perSource.bank;
     case 'hdfc_link':
       return gate.perSource.hdfcLink;
+    case 'digitory':
+      return gate.perSource.digitory;
     case 'advances':
       return gate.perSource.advances;
     case 'bills':

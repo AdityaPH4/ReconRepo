@@ -57,7 +57,7 @@ import {
  */
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: config.maxUploadBytes, files: 5 },
+  limits: { fileSize: config.maxUploadBytes, files: 6 },
 });
 
 const UPLOAD_FIELDS = [
@@ -69,6 +69,8 @@ const UPLOAD_FIELDS = [
   // transaction by Merchant Order ID, same optional-statement treatment as
   // `hdfc` above. See `parsePaymentLinkStatement()`.
   { name: 'hdfc_link', maxCount: 1 },
+  // Digitory Report — a Payment Report export; see `parseDigitoryReport()`.
+  { name: 'digitory', maxCount: 1 },
 ] as const;
 
 type UploadedFiles = Record<string, Express.Multer.File[] | undefined>;
@@ -88,6 +90,7 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
     const sum = firstFile(files, 'sum');
     const hdfc = firstFile(files, 'hdfc');
     const hdfc_link = firstFile(files, 'hdfc_link');
+    const digitory = firstFile(files, 'digitory');
 
     // Mirrors the legacy guard: the Payment Report and the ZIP are both
     // mandatory; the summary and HDFC statement(s) are optional.
@@ -123,6 +126,7 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
       ...(sum ? { sum: { buffer: sum.buffer, originalName: sum.originalname } } : {}),
       ...(hdfc ? { hdfc: { buffer: hdfc.buffer, originalName: hdfc.originalname } } : {}),
       ...(hdfc_link ? { hdfcLink: { buffer: hdfc_link.buffer, originalName: hdfc_link.originalname } } : {}),
+      ...(digitory ? { digitory: { buffer: digitory.buffer, originalName: digitory.originalname } } : {}),
       ...(outletOverride ? { outletOverride } : {}),
       ...(gmOutlet ? { gmOutlet } : {}),
     });
@@ -149,7 +153,7 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
     const objects = getObjectStore();
     const stored: UploadedFileDTO[] = [];
 
-    for (const [role, file] of Object.entries({ pr, zip, sum, hdfc, hdfc_link })) {
+    for (const [role, file] of Object.entries({ pr, zip, sum, hdfc, hdfc_link, digitory })) {
       if (!file) continue;
       const key = buildStorageKey(sessionId, role as UploadRole, file.originalname);
       await objects.put({

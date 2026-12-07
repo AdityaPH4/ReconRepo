@@ -33,6 +33,8 @@ export type JustificationSource =
   | 'bank'
   | 'hdfc_link'
   | 'hdfc_link_stmt'
+  | 'digitory'
+  | 'digitory_stmt'
   | 'boh';
 
 export type Direction = 'excess' | 'shortage';
@@ -299,7 +301,7 @@ export function emptyJustificationState(): JustificationState {
  * submit gate always key against the same `targetKey`/`globalId` scheme.
  */
 export interface ResolvableItem {
-  /** Legacy scheme: `POS-N`/`PL-N`/`MM-N`/`DUP-N`/`ADP-N`/`ADPL-N` (Pinelabs), `UPOS-N`/`USTMT-N`/`UMM-N`/`UDUP-N` (HDFC-UPI). */
+  /** Legacy scheme: `POS-N`/`PL-N`/`MM-N`/`DUP-N`/`ADP-N`/`ADPL-N` (Pinelabs), `UPOS-N`/`USTMT-N`/`UMM-N`/`UDUP-N` (HDFC-UPI), `L…` (HDFC Link), `DG…` (Digitory). */
   globalId: string;
   targetKey: string;
   /** Positive = excess (terminal/statement side has more), negative = shortage. */

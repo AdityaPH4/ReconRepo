@@ -28,6 +28,8 @@ import type { SessionDTO } from '@toit/contracts';
 import {
   bankOk,
   cashOk,
+  digitoryCompleteness,
+  digitoryOk,
   entryNet,
   fmt,
   hdfcLinkCompleteness,
@@ -37,7 +39,7 @@ import {
   upiOk,
 } from '@toit/recon-core/display';
 
-export type PanelId = 'pinelabs' | 'swiggy' | 'cash' | 'upi' | 'bills' | 'bank' | 'hdfc_link' | 'advances';
+export type PanelId = 'pinelabs' | 'swiggy' | 'cash' | 'upi' | 'bills' | 'bank' | 'hdfc_link' | 'digitory' | 'advances';
 
 /** `ok` = neutral/no action needed, `err` = shortage (red), `excess` = excess (green, never alarming). */
 type Stat = 'ok' | 'err' | 'excess' | 'neutral';
@@ -152,6 +154,15 @@ function buildTiles(session: SessionDTO): Tile[] {
   const hdfcLinkResolved = hdfcLinkOk({ hasSummary, linkCompleteness, hdfcLinkDiff, entries });
   const linkJustified = linkCompleteness ? 0 : entryNet(entries, 'hdfc_link');
 
+  // ── Digitory ─────────────────────────────────────────────────────────
+  // Same as HDFC Link; a Sale Summary with no PAYMENT_GATEWAY line reads "No summary".
+  const dgCompleteness = digitoryCompleteness(result.digitoryStmt as never, entries, justification.squareOff);
+  const dgSummaryDiff = totals.digitory?.diff ?? null;
+  const digitoryDiff = dgCompleteness ? dgCompleteness.netDiff : (dgSummaryDiff ?? 0);
+  const dgHasSummary = hasSummary && (dgCompleteness !== null || dgSummaryDiff !== null);
+  const digitoryResolved = digitoryOk({ hasSummary, digitoryCompleteness: dgCompleteness, digitoryDiff: dgSummaryDiff, entries });
+  const digitoryJustified = dgCompleteness ? 0 : entryNet(entries, 'digitory');
+
   return [
     {
       id: 'pinelabs',
@@ -187,6 +198,13 @@ function buildTiles(session: SessionDTO): Tile[] {
       main: nettedLabel(hdfcLinkDiff, linkJustified, hasSummary),
       note: `${result.hdfcLink.length} Payment Report rows`,
       stat: directionalStat(hdfcLinkResolved, leftover(hdfcLinkDiff, linkJustified)),
+    },
+    {
+      id: 'digitory',
+      label: 'Digitory',
+      main: nettedLabel(digitoryDiff, digitoryJustified, dgHasSummary),
+      note: `${result.digitory?.length ?? 0} Payment Report rows`,
+      stat: directionalStat(digitoryResolved, leftover(digitoryDiff, digitoryJustified)),
     },
     {
       id: 'swiggy',

@@ -33,7 +33,7 @@ import { modalKindForRemark } from './types';
 import { useJustification } from './JustificationProvider';
 
 interface Props {
-  source: Extract<JustificationSourceDTO, 'pinelabs' | 'upi_hdfc' | 'hdfc_link_stmt'>;
+  source: Extract<JustificationSourceDTO, 'pinelabs' | 'upi_hdfc' | 'hdfc_link_stmt' | 'digitory_stmt'>;
   item: ResolvableItem;
   /** Every resolvable item in this same domain (Pinelabs, HDFC-UPI, or HDFC Link) — needed to offer square-off partners. */
   allItems: ResolvableItem[];
@@ -172,7 +172,9 @@ export function RemarkCell({ source, item, allItems }: Props) {
                 ? 'Pinelabs'
                 : source === 'upi_hdfc'
                   ? 'HDFC Static UPI'
-                  : 'HDFC Link'
+                  : source === 'digitory_stmt'
+                    ? 'Digitory'
+                    : 'HDFC Link'
               : undefined,
           // A row-level HDFC-UPI/HDFC-Link item already carries its own RRN
           // (that's how it got matched/listed in the first place) —

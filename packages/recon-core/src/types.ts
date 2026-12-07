@@ -18,6 +18,7 @@ export type Tab =
   | 'bills'
   | 'bank'
   | 'hdfc_link'
+  | 'digitory'
   | 'other';
 
 /** The three uploaded file roles. Legacy: `ROLE`. */
@@ -282,6 +283,13 @@ export interface ReconResult {
   bank: PRRow[];
   /** Advances collected via an HDFC payment link — matched by order number, not RRN, against its own settlement file. See `hdfcLinkSettlementLedger()`. */
   hdfcLink: PRRow[];
+  /**
+   * Digitory (`PAYMENT_GATEWAY`) Payment Report rows, and their transaction-level match against an uploaded Digitory
+   * Report by Auth Code (carried in `rrn` on both sides); `digitoryStmt` is `null` when no report was supplied. Both
+   * are absent on sessions stored before Digitory existed.
+   */
+  digitory?: PRRow[];
+  digitoryStmt?: MatchResult<PRRow> | null;
   other: PRRow[];
   zipFiltered: ZipRow[];
 }
@@ -293,6 +301,8 @@ export interface ReconcileInput {
   hdfcStmtRows?: HdfcStatementRow[] | null;
   /** Parsed HDFC Payment Link report rows, if one was uploaded. */
   linkStmtRows?: PaymentLinkRow[] | null;
+  /** `PAYMENT_GATEWAY` rows of an uploaded Digitory Report — see `parseDigitoryReport()`. */
+  digitoryRows?: PRRow[] | null;
   /** Filters the HDFC statement to one outlet. Legacy read this from `S.outlet`. */
   outlet?: OutletCode | null;
 }

@@ -29,6 +29,7 @@ function bucketByTab(prData: readonly PRRow[]): Record<Tab, PRRow[]> {
     bills: [],
     bank: [],
     hdfc_link: [],
+    digitory: [],
     other: [],
   };
   for (const r of prData) {
@@ -40,7 +41,7 @@ function bucketByTab(prData: readonly PRRow[]): Record<Tab, PRRow[]> {
 }
 
 export function reconcile(input: ReconcileInput): ReconResult {
-  const { prData, zipInside, hdfcStmtRows, linkStmtRows, outlet } = input;
+  const { prData, zipInside, hdfcStmtRows, linkStmtRows, digitoryRows, outlet } = input;
 
   const byTab = bucketByTab(prData);
 
@@ -85,6 +86,15 @@ export function reconcile(input: ReconcileInput): ReconResult {
     }
   }
 
+  // ── Optional: transaction-level Digitory ────────────────────────────────
+  // Same shape as HDFC Link just above, keyed by Auth Code — neither side
+  // carries an RRN, so the code is fed to the shared matcher as its key.
+  let digitoryStmt: ReconResult['digitoryStmt'] = null;
+  if (digitoryRows && digitoryRows.length) {
+    const byAuthCode = (r: PRRow): PRRow => ({ ...r, rrn: r.authCode });
+    digitoryStmt = matchTransactionLevel(byTab.digitory.map(byAuthCode), digitoryRows.map(byAuthCode));
+  }
+
   // ── AMEX: auth code, then amount ────────────────────────────────────────
   const amex = matchAmex(plAmexGroups, zipAmex);
 
@@ -108,6 +118,8 @@ export function reconcile(input: ReconcileInput): ReconResult {
     bills: byTab.bills,
     bank: byTab.bank,
     hdfcLink: byTab.hdfc_link,
+    digitory: byTab.digitory,
+    digitoryStmt,
     other: byTab.other,
     zipFiltered: [],
   };

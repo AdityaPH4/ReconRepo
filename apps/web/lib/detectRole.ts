@@ -14,6 +14,9 @@ export function detectRole(name: string): UploadRole | null {
 
   if (l.endsWith('.zip')) return 'zip';
 
+  // A Digitory Report is a Payment Report export — only its name can tell them apart.
+  if (l.includes('digitory')) return 'digitory';
+
   // Checked before the blanket ".xlsx -> hdfc" rule below, since a Payment
   // Link statement could plausibly also export as .xlsx — "link" in the
   // name is the more specific match, same reasoning as summary-before-PR
@@ -52,6 +55,7 @@ export const ROLE_LABELS: Record<UploadRole, string> = {
   sum: 'Sales Summary',
   hdfc: 'HDFC UPI Statement',
   hdfc_link: 'HDFC Payment Link Statement',
+  digitory: 'Digitory Report',
 };
 
 export const ROLE_ICONS: Record<UploadRole, string> = {
@@ -60,4 +64,5 @@ export const ROLE_ICONS: Record<UploadRole, string> = {
   sum: '📊',
   hdfc: '📶',
   hdfc_link: '🔗',
+  digitory: '🌐',
 };

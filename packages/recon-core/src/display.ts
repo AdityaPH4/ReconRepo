@@ -111,7 +111,7 @@ export {
 } from './justification/submissionModules.js';
 export type { SubmissionModule } from './justification/submissionModules.js';
 
-export { buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './justification/items.js';
+export { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './justification/items.js';
 
 export {
   isEligibleSquareOffPartner,
@@ -131,6 +131,8 @@ export {
 export {
   bankOk,
   cashOk,
+  digitoryCompleteness,
+  digitoryOk,
   entryNet,
   hdfcLinkCompleteness,
   hdfcLinkOk,
@@ -138,7 +140,7 @@ export {
   pinelabsCompleteness,
   upiOk,
 } from './justification/completeness.js';
-export type { CompletenessResult, HdfcLinkOkParams, UpiOkParams } from './justification/completeness.js';
+export type { CompletenessResult, DigitoryOkParams, HdfcLinkOkParams, UpiOkParams } from './justification/completeness.js';
 
 export { collectExplained, explainedTotals } from './justification/residual.js';
 export type { ExplainedItem } from './justification/residual.js';

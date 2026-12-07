@@ -89,6 +89,13 @@ export function parsePRDate(s: string | null | undefined): CivilDate | null {
   return null;
 }
 
+/** A Payment Report date-time (either `parsePRDate` shape plus `H:MM[:SS]`) as an IST instant; `null` without a time. */
+export function parsePRDateTime(s: string | null | undefined): Date | null {
+  const c = parsePRDate(s);
+  const t = String(s ?? '').match(/\s(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return c && t ? istDate(c.y, c.m, c.d, +t[1]!, +t[2]!, +(t[3] ?? 0)) : null;
+}
+
 /**
  * Parses a Pinelabs ZIP timestamp: `dd/mm/yyyy hh:mm:ss AM/PM`, read as IST.
  * Returns `null` when the format does not match exactly — the legacy code

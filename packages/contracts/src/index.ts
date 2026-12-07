@@ -70,8 +70,10 @@ export type Jsonified<T> = T extends Date
  * there is no confirmed real export format to build a reader against. A
  * separate upload from `hdfc` on purpose — Static UPI and Payment Link are
  * different HDFC products with (presumably) different statement formats.
+ * `digitory` = Digitory Report — a POS Payment Report export whose
+ * `PAYMENT_GATEWAY` rows are matched by Auth Code; see `parseDigitoryReport`.
  */
-export type UploadRole = FileRole | 'hdfc' | 'hdfc_link';
+export type UploadRole = FileRole | 'hdfc' | 'hdfc_link' | 'digitory';
 
 /** One raw file as stored, byte-for-byte, in object storage. */
 export interface UploadedFileDTO {
@@ -232,6 +234,8 @@ export interface PanelSummariesDTO {
   kotakUpi: PanelTotalsDTO;
   bank: PanelTotalsDTO;
   hdfcLink: PanelTotalsDTO;
+  /** PR `PAYMENT_GATEWAY` total vs the Sale Summary's `PAYMENT_GATEWAY` line. Absent on sessions stored before Digitory existed. */
+  digitory?: PanelTotalsDTO;
   bills: PanelTotalsDTO;
   /**
    * Swiggy/Zomato never block submission, but legacy still compared each
@@ -390,6 +394,7 @@ export interface SubmitGateDTO {
     upi: boolean;
     bank: boolean;
     hdfcLink: boolean;
+    digitory: boolean;
     advances: boolean;
     bills: boolean;
   };

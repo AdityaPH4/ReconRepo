@@ -15,8 +15,8 @@
  */
 
 import { AMOUNT_EPSILON, THRESHOLD } from '../constants.js';
-import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult } from '../types.js';
-import { buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
+import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult, PRRow } from '../types.js';
+import { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
 import { isSquareOffResolved } from './squareOff.js';
 import type { JustificationEntry, JustificationSource, ResolvableItem, SquareOffMap } from './types.js';
 
@@ -89,6 +89,20 @@ export function hdfcLinkCompleteness(
   );
 }
 
+/** `null` when no Digitory Report was uploaded — same as `hdfcLinkCompleteness()`. */
+export function digitoryCompleteness(
+  digitoryStmt: MatchResult<PRRow> | null | undefined,
+  entries: readonly JustificationEntry[],
+  squareOff: SquareOffMap,
+): CompletenessResult | null {
+  if (!digitoryStmt) return null;
+  return itemsCompleteness(
+    buildDigitoryItems(digitoryStmt),
+    entries.filter((e) => e.source === 'digitory_stmt'),
+    squareOff,
+  );
+}
+
 /** Net signed total of every aggregate-tab entry for one source (Cash/UPI/Bank). */
 export function entryNet(entries: readonly JustificationEntry[], source: JustificationSource): number {
   return entries
@@ -128,6 +142,22 @@ export function hdfcLinkOk({ hasSummary, linkCompleteness, hdfcLinkDiff, entries
   if (!hasSummary) return true;
   if (!linkCompleteness) return Math.abs(hdfcLinkDiff - entryNet(entries, 'hdfc_link')) < AMOUNT_EPSILON;
   return linkCompleteness.allResolved;
+}
+
+export interface DigitoryOkParams {
+  hasSummary: boolean;
+  /** From `digitoryCompleteness()` — `null` when no Digitory Report was uploaded. */
+  digitoryCompleteness: CompletenessResult | null;
+  /** Sale Summary `PAYMENT_GATEWAY` − PR total; `null` when the summary has no such line (shown as "No summary"). */
+  digitoryDiff: number | null;
+  entries: readonly JustificationEntry[];
+}
+
+/** `hdfcLinkOk()` for Digitory; a Sale Summary without a `PAYMENT_GATEWAY` line counts as no summary. */
+export function digitoryOk({ hasSummary, digitoryCompleteness, digitoryDiff, entries }: DigitoryOkParams): boolean {
+  if (!hasSummary) return true;
+  if (digitoryCompleteness) return digitoryCompleteness.allResolved;
+  return digitoryDiff === null || Math.abs(digitoryDiff - entryNet(entries, 'digitory')) < AMOUNT_EPSILON;
 }
 
 export interface UpiOkParams {

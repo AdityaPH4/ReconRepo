@@ -4,9 +4,9 @@
  */
 
 import { routePayName } from '../constants.js';
-import type { CivilDate, PRParse, PRRow } from '../types.js';
+import type { BusinessWindow, CivilDate, PRParse, PRRow } from '../types.js';
 import { cell, headerIndex, parseCSV } from '../util/csv.js';
-import { parsePRDate } from '../util/dates.js';
+import { inWin, parsePRDate, parsePRDateTime } from '../util/dates.js';
 import { cleanCode, cleanRRN, isAmexBank, money } from '../util/money.js';
 
 /**
@@ -97,4 +97,15 @@ export function parsePaymentReport(text: string): PRParse {
   }
 
   return { rows: data, bizDate };
+}
+
+/**
+ * Reads the optional Digitory Report — the same POS Payment Report export, so it is read by `parsePaymentReport` and
+ * only its `PAYMENT_GATEWAY` rows inside the business window are kept (the export can span more than one day).
+ * Matched to the Payment Report by Auth Code in `reconcile()`.
+ */
+export function parseDigitoryReport(text: string, win: BusinessWindow | null): PRRow[] {
+  return parsePaymentReport(text).rows.filter(
+    (r) => r.tab === 'digitory' && (!win || inWin(parsePRDateTime(r.date), win)),
+  );
 }

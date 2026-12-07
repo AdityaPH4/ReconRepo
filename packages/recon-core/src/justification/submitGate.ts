@@ -12,17 +12,19 @@
  */
 
 import { AMOUNT_EPSILON, THRESHOLD } from '../constants.js';
-import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult } from '../types.js';
+import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult, PRRow } from '../types.js';
 import {
   bankOk,
   cashOk,
+  digitoryCompleteness,
+  digitoryOk,
   hdfcLinkCompleteness,
   hdfcLinkOk,
   hdfcUpiCompleteness,
   pinelabsCompleteness,
   upiOk,
 } from './completeness.js';
-import { buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
+import { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
 import { collectExplained, explainedTotals } from './residual.js';
 import type { SubmissionModule } from './submissionModules.js';
 import { appliedApplicationIdsOf, type AdvanceApplication, type JustificationState } from './types.js';
@@ -42,6 +44,7 @@ export interface SubmitGateResult {
     upi: boolean;
     bank: boolean;
     hdfcLink: boolean;
+    digitory: boolean;
     /** No orphaned "Advance Applied" entries. */
     advances: boolean;
     /** Always `true` — nothing about recording/clearing a bill on hold ever blocks submission today. */
@@ -53,6 +56,8 @@ export interface CanSubmitInput {
   pinelabs: PinelabsResult;
   upiHdfc: MatchResult<HdfcStatementRow> | null;
   linkStmt: MatchResult<PaymentLinkRow> | null;
+  /** Digitory's Auth Code match; `null`/absent when no Digitory Report was uploaded. */
+  digitoryStmt?: MatchResult<PRRow> | null;
   justification: JustificationState;
   /** `grandSum − grandPR` from `grandTotals()` (`engine/frs.ts`), excluding POS-integrated methods. */
   grandDiff: number;
@@ -63,6 +68,8 @@ export interface CanSubmitInput {
   bankDiff: number;
   /** Drawer HDFC Link total minus PR HDFC Link total. */
   hdfcLinkDiff: number;
+  /** Sale Summary `PAYMENT_GATEWAY` minus PR Digitory total; `null`/absent when the summary has no such line. */
+  digitoryDiff?: number | null;
   /** Drawer HDFC total minus PR HDFC total — used only when no HDFC statement was uploaded. */
   hdfcAggregateDiff: number;
   /** Drawer Kotak total minus PR Kotak total. */
@@ -85,12 +92,14 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     pinelabs,
     upiHdfc,
     linkStmt,
+    digitoryStmt = null,
     justification,
     grandDiff,
     hasSummary,
     cashDiff,
     bankDiff,
     hdfcLinkDiff,
+    digitoryDiff = null,
     hdfcAggregateDiff,
     kotakDiff,
     applications,
@@ -132,6 +141,16 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     );
   }
 
+  const dgCompleteness = digitoryCompleteness(digitoryStmt, entries, squareOff);
+  const digitoryResolved = digitoryOk({ hasSummary, digitoryCompleteness: dgCompleteness, digitoryDiff, entries });
+  if (!digitoryResolved && !locked('digitory')) {
+    blockers.push(
+      dgCompleteness
+        ? `${dgCompleteness.unresolvedCount} Digitory transaction${dgCompleteness.unresolvedCount === 1 ? '' : 's'} still need a remark or square-off.`
+        : 'Digitory difference is not fully justified.',
+    );
+  }
+
   const upiResolved = upiOk({ hasSummary, hdfcCompleteness, hdfcAggregateDiff, kotakDiff, entries });
   if (!upiResolved && !locked('upi')) blockers.push('Static UPI difference is not fully justified.');
 
@@ -153,7 +172,7 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
   const pinelabsItems = buildPinelabsItems(pinelabs);
   const hdfcItems = buildHdfcUpiItems(upiHdfc);
   const linkItems = buildHdfcLinkItems(linkStmt);
-  const explained = collectExplained(entries, pinelabsItems, hdfcItems, linkItems, squareOff);
+  const explained = collectExplained(entries, pinelabsItems, hdfcItems, linkItems, squareOff, buildDigitoryItems(digitoryStmt));
   const { excessTotal, shortTotal } = explainedTotals(explained);
   const residual = grandDiff - (excessTotal - shortTotal);
 
@@ -180,6 +199,7 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
       upi: upiResolved,
       bank: bankResolved,
       hdfcLink: hdfcLinkResolved,
+      digitory: digitoryResolved,
       advances: orphaned.length === 0,
       bills: true,
     },

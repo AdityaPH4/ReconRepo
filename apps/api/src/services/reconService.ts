@@ -29,6 +29,7 @@ import {
   isMaterial,
   money,
   OUTLET_NAMES,
+  parseDigitoryReport,
   parseHdfcStatement,
   parsePaymentLinkStatement,
   parsePaymentReport,
@@ -73,6 +74,8 @@ export interface RunInputFiles {
   hdfc?: { buffer: Buffer; originalName: string };
   /** HDFC Payment Link reconciliation report — optional; see `parsePaymentLinkStatement()`. */
   hdfcLink?: { buffer: Buffer; originalName: string };
+  /** Digitory Report — optional; same format as the Payment Report, see `parseDigitoryReport()`. */
+  digitory?: { buffer: Buffer; originalName: string };
   /** Admin-only manual outlet pick (see `routes/sessions.ts`) — wins over whatever the ZIP's terminal store name would otherwise detect. */
   outletOverride?: OutletCode;
   /**
@@ -273,15 +276,31 @@ export async function runReconciliation(files: RunInputFiles): Promise<RunOutcom
     }
   }
 
+  let digitoryRows: PRRow[] | null = null;
+  if (files.digitory) {
+    digitoryRows = parseDigitoryReport(files.digitory.buffer.toString('utf8'), win);
+    if (!digitoryRows.length) {
+      warnings.push(
+        'The Digitory Report contained no PAYMENT_GATEWAY rows inside the business window — Digitory used the Sale Summary total.',
+      );
+    }
+  }
+
   // 6. Reconcile.
-  const result = reconcile({ prData, zipInside: inside, hdfcStmtRows, linkStmtRows, outlet });
+  const result = reconcile({ prData, zipInside: inside, hdfcStmtRows, linkStmtRows, digitoryRows, outlet });
   result.zipFiltered = filtered;
 
   // ── Derived figures, computed here so the UI never does reconciliation
   // arithmetic of its own ────────────────────────────────────────────────
   const prMap = buildPRMap(prData);
   const sumMap = buildSumMap(summaryData);
-  const ctx = { prData, zipInside: inside, upiHdfc: result.upiHdfc, linkStmt: result.linkStmt };
+  const ctx = {
+    prData,
+    zipInside: inside,
+    upiHdfc: result.upiHdfc,
+    linkStmt: result.linkStmt,
+    digitoryStmt: result.digitoryStmt ?? null,
+  };
 
   const frsRows = FRS_METHODS.map((m) => {
     const a = frsRowAmounts(m, prMap, sumMap, ctx);
@@ -461,6 +480,7 @@ function buildTotals(
     kotakUpi: drawerTotals(sumAmounts(kotakRows), drawer('Kotak Static UPI')),
     bank: drawerTotals(sumAmounts(result.bank), drawer('Bank transfer')),
     hdfcLink: drawerTotals(sumAmounts(result.hdfcLink), drawer('HDFC Payment Link')),
+    digitory: drawerTotals(sumAmounts(result.digitory ?? []), drawer('PAYMENT_GATEWAY')),
     bills: drawerTotals(sumAmounts(result.bills), drawer('Bills on Hold')),
     swiggy: {
       prTotal: sumAmounts(result.swiggy),

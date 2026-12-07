@@ -15,13 +15,26 @@
  * `LPOS-N`/`LSTMT-N`/`LMM-N`/`LDUP-N` `globalId` scheme the API's
  * completeness check uses, so a remark or square-off entered here resolves
  * the same row the submit gate is checking.
+ *
+ * `DigitoryPanel` is the same panel for Digitory, keyed by Auth Code against
+ * an uploaded Digitory Report (`DGPOS-N`/`DGSTMT-N`/`DGMM-N`/`DGDUP-N`).
  */
 
 import type { Jsonified } from '@toit/contracts';
-import type { MatchResult, PaymentLinkRow, ResolvableItem } from '@toit/recon-core/display';
+import type {
+  CompletenessResult,
+  JustificationEntry,
+  MatchResult,
+  PaymentLinkRow,
+  PRRow,
+  ResolvableItem,
+  SquareOffMap,
+} from '@toit/recon-core/display';
 import {
   AMOUNT_EPSILON,
+  buildDigitoryItems,
   buildHdfcLinkItems,
+  digitoryCompleteness,
   fmt,
   fmtDate,
   hdfcLinkCompleteness,
@@ -32,7 +45,7 @@ import { useJustification } from '@/components/justification/JustificationProvid
 import { RemarkCell } from '@/components/justification/RemarkCell';
 import { EmptyRow, PanelSection, diffClass } from '@/components/ui/table';
 
-type LinkStmt = Jsonified<MatchResult<PaymentLinkRow>>;
+type Stmt = Jsonified<MatchResult<{ rrn: string; amount: number }>>;
 type SubTab = 'unreconciled' | 'reconciled';
 
 interface BucketRow {
@@ -48,7 +61,63 @@ interface BucketRow {
   item: ResolvableItem;
 }
 
-export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
+/** What differs between the HDFC Link and Digitory panels. */
+interface Scheme {
+  source: 'hdfc_link_stmt' | 'digitory_stmt';
+  /** The join key's name. */
+  key: string;
+  /** The uploaded file's side. */
+  other: string;
+  buildItems: (stmt: never) => ResolvableItem[];
+  completeness: (
+    stmt: never,
+    entries: readonly JustificationEntry[],
+    squareOff: SquareOffMap,
+  ) => CompletenessResult | null;
+}
+
+export function HdfcLinkPanel({ linkStmt }: { linkStmt: Jsonified<MatchResult<PaymentLinkRow>> }) {
+  return (
+    <StmtPanel
+      linkStmt={linkStmt}
+      termRows={linkStmt.onlyTerm.map((x) => ({ orderNo: x.merchantOrderId || '—', date: x.dateRaw }))}
+      scheme={{
+        source: 'hdfc_link_stmt',
+        key: 'ARN',
+        other: 'Statement',
+        buildItems: buildHdfcLinkItems,
+        completeness: hdfcLinkCompleteness,
+      }}
+    />
+  );
+}
+
+export function DigitoryPanel({ digitoryStmt }: { digitoryStmt: Jsonified<MatchResult<PRRow>> }) {
+  return (
+    <StmtPanel
+      linkStmt={digitoryStmt}
+      termRows={digitoryStmt.onlyTerm.map((x) => ({ orderNo: x.orderNo || '—', date: x.date }))}
+      scheme={{
+        source: 'digitory_stmt',
+        key: 'Auth Code',
+        other: 'Digitory Report',
+        buildItems: buildDigitoryItems,
+        completeness: digitoryCompleteness,
+      }}
+    />
+  );
+}
+
+function StmtPanel({
+  linkStmt,
+  termRows,
+  scheme,
+}: {
+  linkStmt: Stmt;
+  /** Order no. and date for each `onlyTerm` row, in order — their field names differ per file. */
+  termRows: Array<{ orderNo: string; date: string | null | undefined }>;
+  scheme: Scheme;
+}) {
   const { session } = useJustification();
   const [sub, setSub] = useState<SubTab>('unreconciled');
 
@@ -60,7 +129,8 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
     () => linkStmt.reconRows.filter((x) => Math.abs(x.diff ?? 0) <= AMOUNT_EPSILON),
     [linkStmt.reconRows],
   );
-  const allItems = useMemo(() => buildHdfcLinkItems(linkStmt as never), [linkStmt]);
+  const { buildItems } = scheme;
+  const allItems = useMemo(() => buildItems(linkStmt as never), [buildItems, linkStmt]);
 
   const items = useMemo(() => {
     let cursor = 0;
@@ -99,14 +169,14 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
       })),
     },
     {
-      label: 'Only in Statement',
+      label: `Only in ${scheme.other}`,
       rows: linkStmt.onlyTerm.map((x, i): BucketRow => ({
         key: `lstmt-${i}`,
-        tagLabel: 'Only in Statement',
+        tagLabel: `Only in ${scheme.other}`,
         tagClass: 'tag-pur',
         rrn: x.rrn || '—',
-        orderNo: x.merchantOrderId || '—',
-        date: x.dateRaw,
+        orderNo: termRows[i]!.orderNo,
+        date: termRows[i]!.date,
         pr: null,
         statement: x.amount ?? 0,
         diff: +(x.amount ?? 0),
@@ -129,10 +199,10 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
       })),
     },
     {
-      label: 'Duplicate ARN',
+      label: `Duplicate ${scheme.key}`,
       rows: linkStmt.dupRRN.map((x, i): BucketRow => ({
         key: `ldup-${i}`,
-        tagLabel: 'Duplicate ARN',
+        tagLabel: `Duplicate ${scheme.key}`,
         tagClass: 'tag-accent',
         rrn: x.rrn || '',
         orderNo: (x.orders ?? []).join(', '),
@@ -152,14 +222,14 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
   // dupRRN-unresolved count since the completeness check never includes
   // that bucket (see `items.ts`'s own `dupRRN` doc comment).
   const totalUnreconciled = buckets.reduce((s, b) => s + b.rows.length, 0);
-  const linkCompleteness = hdfcLinkCompleteness(
+  const linkCompleteness = scheme.completeness(
     linkStmt as never,
     session.justification.entries,
     session.justification.squareOff,
   );
   const dupRRNUnresolved = items.dupRRN.filter(
     (item) =>
-      !session.justification.entries.some((e) => e.source === 'hdfc_link_stmt' && e.targetKey === item.targetKey),
+      !session.justification.entries.some((e) => e.source === scheme.source && e.targetKey === item.targetKey),
   ).length;
   const liveUnresolvedCount = (linkCompleteness?.unresolvedCount ?? 0) + dupRRNUnresolved;
 
@@ -194,11 +264,11 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
                     real room of its own, not the same share Pinelabs/HDFC-UPI
                     give their own RRN column, or it visually collides with
                     Order(s) right next to it. */}
-                <th className="w-[15%]">ARN</th>
+                <th className="w-[15%]">{scheme.key}</th>
                 <th className="w-[6%]">Order(s)</th>
                 <th className="w-[11%]">Date / Time</th>
                 <th className="w-[12%] num">Payment Report</th>
-                <th className="w-[8%] num">Statement</th>
+                <th className="w-[8%] num">{scheme.other}</th>
                 <th className="w-[10%] num">Diff</th>
                 <th className="w-[25%]">Action</th>
               </tr>
@@ -238,7 +308,7 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
                               {r.diff === null ? '—' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}
                             </td>
                             <td>
-                              <RemarkCell source="hdfc_link_stmt" item={r.item} allItems={allItems} />
+                              <RemarkCell source={scheme.source} item={r.item} allItems={allItems} />
                             </td>
                           </tr>
                         ))}
@@ -254,9 +324,9 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: LinkStmt }) {
           <table className="data-table">
             <thead>
               <tr>
-                <th className="w-[24%]">ARN</th>
+                <th className="w-[24%]">{scheme.key}</th>
                 <th className="w-[20%]">Order No(s)</th>
-                <th className="w-[18%] num">Statement amount</th>
+                <th className="w-[18%] num">{scheme.other} amount</th>
                 <th className="w-[20%] num">Payment Report amount</th>
                 <th className="w-[18%]">Status</th>
               </tr>

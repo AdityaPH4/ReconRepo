@@ -23,6 +23,7 @@ import {
   AMOUNT_EPSILON,
   SUBMISSION_MODULE_LABELS,
   THRESHOLD,
+  digitoryCompleteness,
   entryNet,
   fmt,
   hdfcLinkCompleteness,
@@ -428,6 +429,10 @@ function SourceStatusSection({ session }: { session: SessionDTO }) {
   const hdfcLinkDiff = linkCompleteness ? linkCompleteness.netDiff : (totals.hdfcLink.diff ?? 0);
   const hdfcLinkResidual = hdfcLinkDiff - entryNet(justification.entries, 'hdfc_link');
 
+  const dgCompleteness = digitoryCompleteness(result.digitoryStmt as never, justification.entries, justification.squareOff);
+  const digitoryDiff = dgCompleteness ? dgCompleteness.netDiff : (totals.digitory?.diff ?? 0);
+  const digitoryResidual = digitoryDiff - entryNet(justification.entries, 'digitory');
+
   const tags = [
     {
       ok: submitGate.perSource.pinelabs,
@@ -479,6 +484,18 @@ function SourceStatusSection({ session }: { session: SessionDTO }) {
             : Math.abs(hdfcLinkResidual) < AMOUNT_EPSILON
               ? 'Fully justified'
               : `Unexplained: ${fmt(Math.abs(hdfcLinkResidual))}`,
+    },
+    {
+      ok: submitGate.perSource.digitory,
+      label: 'Digitory',
+      detail:
+        !dgCompleteness && (totals.digitory?.summaryTotal ?? null) === null
+          ? 'No summary'
+          : Math.abs(digitoryDiff) < AMOUNT_EPSILON
+            ? 'Balanced'
+            : Math.abs(digitoryResidual) < AMOUNT_EPSILON
+              ? 'Fully justified'
+              : `Unexplained: ${fmt(Math.abs(digitoryResidual))}`,
     },
   ];
 

@@ -70,6 +70,7 @@ export function ReconciliationApp() {
         sum: files.sum,
         hdfc: files.hdfc,
         hdfc_link: files.hdfc_link,
+        digitory: files.digitory,
         outlet,
       });
       setSession(dto);

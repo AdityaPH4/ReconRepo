@@ -30,6 +30,7 @@ import {
   SUBMISSION_MODULES,
   advanceBalance,
   appliedApplicationIdsOf,
+  buildDigitoryItems,
   buildHdfcLinkItems,
   buildHdfcUpiItems,
   buildPinelabsItems,
@@ -54,6 +55,7 @@ import {
   type MatchResult,
   type HdfcStatementRow,
   type PaymentLinkRow,
+  type PRRow,
   type ResolvableItem,
   type SubmissionModule,
   type TdsEntry,
@@ -157,12 +159,18 @@ export function visibleSessionApplications(
   return [...session.justification.draftApplications, ...committedForThisSession];
 }
 
-/** Every Pinelabs + HDFC-UPI + HDFC Link resolvable item for a session — what a square-off group's net is computed against. */
+/** Every Pinelabs + HDFC-UPI + HDFC Link + Digitory resolvable item for a session — what a square-off group's net is computed against. */
 export function buildAllItems(session: SessionDTO): ResolvableItem[] {
   const pinelabs = session.result.pinelabs as unknown as PinelabsResult;
   const upiHdfc = session.result.upiHdfc as unknown as MatchResult<HdfcStatementRow> | null;
   const linkStmt = session.result.linkStmt as unknown as MatchResult<PaymentLinkRow> | null;
-  return [...buildPinelabsItems(pinelabs), ...buildHdfcUpiItems(upiHdfc), ...buildHdfcLinkItems(linkStmt)];
+  const digitoryStmt = session.result.digitoryStmt as unknown as MatchResult<PRRow> | null | undefined;
+  return [
+    ...buildPinelabsItems(pinelabs),
+    ...buildHdfcUpiItems(upiHdfc),
+    ...buildHdfcLinkItems(linkStmt),
+    ...buildDigitoryItems(digitoryStmt),
+  ];
 }
 
 /**
@@ -718,17 +726,20 @@ export function computeSubmitGate(session: SessionDTO): SubmitGateDTO {
   const pinelabs = session.result.pinelabs as unknown as PinelabsResult;
   const upiHdfc = session.result.upiHdfc as unknown as MatchResult<HdfcStatementRow> | null;
   const linkStmt = session.result.linkStmt as unknown as MatchResult<PaymentLinkRow> | null;
+  const digitoryStmt = session.result.digitoryStmt as unknown as MatchResult<PRRow> | null | undefined;
 
   return canSubmit({
     pinelabs,
     upiHdfc,
     linkStmt,
+    digitoryStmt,
     justification: session.justification,
     grandDiff: session.frs.grandDiff,
     hasSummary: session.summaryData !== null,
     cashDiff: session.totals.cash.diff ?? 0,
     bankDiff: session.totals.bank.diff ?? 0,
     hdfcLinkDiff: session.totals.hdfcLink.diff ?? 0,
+    digitoryDiff: session.totals.digitory?.diff ?? null,
     hdfcAggregateDiff: session.totals.hdfcUpi.diff ?? 0,
     kotakDiff: session.totals.kotakUpi.diff ?? 0,
     // A draft session's own "Advance Applied" entries always point at a
@@ -782,13 +793,20 @@ function targetKeyForUpiHdfc(bucket: 'onlyPOS' | 'onlyTerm' | 'mismatch', x: Rec
   return `umm-${x.rrn as string}`;
 }
 
-function targetKeyForHdfcLink(bucket: 'onlyPOS' | 'onlyTerm' | 'mismatch', x: Record<string, unknown>): string {
+/** HDFC Link (`l`) and Digitory (`dg`) — `buildStmtItems()`'s targetKey scheme in recon-core. */
+function targetKeyForStmt(k: string, bucket: 'onlyPOS' | 'onlyTerm' | 'mismatch', x: Record<string, unknown>): string {
   if (bucket === 'onlyPOS') {
     const orders = x.orders as string[] | undefined;
-    return `lpos-${orders?.[0] || (x.orderNo as string) || ''}-${(x.rrn as string) || ''}`;
+    return `${k}pos-${orders?.[0] || (x.orderNo as string) || ''}-${(x.rrn as string) || ''}`;
   }
-  if (bucket === 'onlyTerm') return `lstmt-${x.rrn as string}-${x.date as string}`;
-  return `lmm-${x.rrn as string}`;
+  if (bucket === 'onlyTerm') return `${k}stmt-${x.rrn as string}-${x.date as string}`;
+  return `${k}mm-${x.rrn as string}`;
+}
+
+interface StmtBuckets {
+  onlyPOS: Array<Record<string, unknown>>;
+  onlyTerm: Array<Record<string, unknown>>;
+  reconRows: Array<{ rrn: string; diff: number; plAmt: number; prAmt: number; orders?: string[]; pr?: { orderNo?: string; paymentName?: string } }>;
 }
 
 export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
@@ -805,11 +823,8 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
       onlyTerm: Array<Record<string, unknown>>;
       reconRows: Array<{ rrn: string; diff: number; plAmt: number; prAmt: number; orders?: string[]; pr?: { orderNo?: string; paymentName?: string } }>;
     } | null;
-    linkStmt: {
-      onlyPOS: Array<Record<string, unknown>>;
-      onlyTerm: Array<Record<string, unknown>>;
-      reconRows: Array<{ rrn: string; diff: number; plAmt: number; prAmt: number; orders?: string[]; pr?: { orderNo?: string; paymentName?: string } }>;
-    } | null;
+    linkStmt: StmtBuckets | null;
+    digitoryStmt?: StmtBuckets | null;
   };
   const entryByKey = (source: string) => {
     const map = new Map<string, (typeof session.justification.entries)[number]>();
@@ -949,15 +964,19 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
       });
   }
 
-  if (result.linkStmt) {
-    const linkEntries = entryByKey('hdfc_link_stmt');
-    const l = result.linkStmt;
+  const stmtSources = [
+    { stmt: result.linkStmt, source: 'hdfc_link_stmt', k: 'l', name: 'HDFC Link', other: 'statement' },
+    { stmt: result.digitoryStmt, source: 'digitory_stmt', k: 'dg', name: 'Digitory', other: 'Digitory Report' },
+  ] as const;
+  for (const { stmt: l, source, k, name, other } of stmtSources) {
+    if (!l) continue;
+    const linkEntries = entryByKey(source);
     l.onlyPOS.forEach((x) => {
-      const e = linkEntries.get(targetKeyForHdfcLink('onlyPOS', x));
+      const e = linkEntries.get(targetKeyForStmt(k, 'onlyPOS', x));
       if (!e) return;
       const amount = (x.amount as number) || 0;
       items.push({
-        source: 'HDFC Link — only in POS',
+        source: `${name} — only in POS`,
         remark: e.remark,
         label: (x.paymentName as string) || '',
         orderNo: ((x.orders as string[]) || [x.orderNo as string]).filter(Boolean).join(', '),
@@ -968,11 +987,11 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
       });
     });
     l.onlyTerm.forEach((x) => {
-      const e = linkEntries.get(targetKeyForHdfcLink('onlyTerm', x));
+      const e = linkEntries.get(targetKeyForStmt(k, 'onlyTerm', x));
       if (!e) return;
       const amount = (x.amount as number) || 0;
       items.push({
-        source: 'HDFC Link — only in statement',
+        source: `${name} — only in ${other}`,
         remark: e.remark,
         label: '',
         orderNo: '',
@@ -985,10 +1004,10 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
     l.reconRows
       .filter((x) => Math.abs(x.diff) > 0.5)
       .forEach((x) => {
-        const e = linkEntries.get(`lmm-${x.rrn}`);
+        const e = linkEntries.get(targetKeyForStmt(k, 'mismatch', x));
         if (!e) return;
         items.push({
-          source: 'HDFC Link — amount mismatch',
+          source: `${name} — amount mismatch`,
           remark: e.remark,
           label: x.pr?.paymentName || '',
           orderNo: (x.orders || [x.pr?.orderNo]).filter(Boolean).join(', '),
@@ -1010,8 +1029,9 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
     pinelabs: 'Pinelabs — square-off residual',
     upi_hdfc: 'HDFC Static UPI — square-off residual',
     hdfc_link_stmt: 'HDFC Link — square-off residual',
+    digitory_stmt: 'Digitory — square-off residual',
   };
-  for (const source of ['pinelabs', 'upi_hdfc', 'hdfc_link_stmt'] as const) {
+  for (const source of ['pinelabs', 'upi_hdfc', 'hdfc_link_stmt', 'digitory_stmt'] as const) {
     session.justification.entries
       .filter((e) => e.source === source && e.targetKey !== null && isSquareOffGroupKey(e.targetKey))
       .forEach((e) => {
@@ -1036,8 +1056,9 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
     upi: 'HDFC/Kotak UPI',
     bank: 'Bank Transfer',
     hdfc_link: 'HDFC Link',
+    digitory: 'Digitory',
   };
-  for (const source of ['cash', 'upi', 'bank', 'hdfc_link'] as const) {
+  for (const source of ['cash', 'upi', 'bank', 'hdfc_link', 'digitory'] as const) {
     session.justification.entries
       .filter((e) => e.source === source && e.amount)
       .forEach((e) => {

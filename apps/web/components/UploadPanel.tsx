@@ -51,6 +51,7 @@ export function UploadPanel({
   const user = useCurrentUser();
   const mainInput = useRef<HTMLInputElement>(null);
   const hdfcInput = useRef<HTMLInputElement>(null);
+  const digitoryInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [unrecognised, setUnrecognised] = useState<string[]>([]);
 
@@ -78,6 +79,7 @@ export function UploadPanel({
     onFilesChange(next);
     // Clear the input so re-selecting the same file still fires a change event.
     if (role === 'hdfc' && hdfcInput.current) hdfcInput.current.value = '';
+    else if (role === 'digitory' && digitoryInput.current) digitoryInput.current.value = '';
     else if (mainInput.current) mainInput.current.value = '';
   }
 
@@ -219,6 +221,37 @@ export function UploadPanel({
         {files.hdfc && (
           <div className="mt-2">
             <FilePill role="hdfc" file={files.hdfc} onRemove={() => removeFile('hdfc')} />
+          </div>
+        )}
+
+        <input
+          ref={digitoryInput}
+          type="file"
+          accept=".csv"
+          className={HIDDEN_INPUT}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFilesChange({ ...files, digitory: f });
+          }}
+        />
+
+        <div className="dropzone dropzone-slim mt-2" onClick={() => digitoryInput.current?.click()}>
+          <div className="flex items-center gap-3">
+            <span className="text-figure">{ROLE_ICONS.digitory}</span>
+            <div className="flex-1 text-left">
+              <div className="dropzone-title text-body mb-0">Digitory Report (CSV)</div>
+              <div className="dropzone-sub mt-0.5 text-tiny">
+                If provided, Digitory is reconciled transaction-by-transaction by Auth Code. If skipped, the
+                Payment Report total is compared with the Sales Summary.
+              </div>
+            </div>
+            <span className="faux-btn-quiet">📁 Browse</span>
+          </div>
+        </div>
+
+        {files.digitory && (
+          <div className="mt-2">
+            <FilePill role="digitory" file={files.digitory} onRemove={() => removeFile('digitory')} />
           </div>
         )}
 

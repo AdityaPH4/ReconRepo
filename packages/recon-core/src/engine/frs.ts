@@ -93,7 +93,7 @@ export function hdfcTerminalPR(
  * above. Returns `null` when no Payment Link report was uploaded.
  */
 export function linkTerminalPR(
-  linkStmt: MatchResult<PaymentLinkRow> | null,
+  linkStmt: MatchResult<{ amount: number }> | null | undefined,
 ): { pr: number; term: number } | null {
   if (!linkStmt) return null;
   const pr =
@@ -111,6 +111,8 @@ export interface FrsContext {
   zipInside: readonly ZipRow[];
   upiHdfc: MatchResult<HdfcStatementRow> | null;
   linkStmt: MatchResult<PaymentLinkRow> | null;
+  /** Digitory's Auth Code match, when a Digitory Report was uploaded. */
+  digitoryStmt?: MatchResult<PRRow> | null;
 }
 
 /**
@@ -142,8 +144,9 @@ export function frsRowAmounts(
       usingSource: true,
     };
   }
-  if (m.sourceType === 'conditional' && m.label === 'HDFC Link' && ctx.linkStmt) {
-    const t = linkTerminalPR(ctx.linkStmt)!;
+  const stmt = m.label === 'HDFC Link' ? ctx.linkStmt : m.label === 'Digitory' ? ctx.digitoryStmt : null;
+  if (m.sourceType === 'conditional' && stmt) {
+    const t = linkTerminalPR(stmt)!;
     return {
       pr: t.pr,
       drawerAmt: null,

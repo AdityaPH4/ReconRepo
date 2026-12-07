@@ -13,7 +13,7 @@
  */
 
 import { AMOUNT_EPSILON } from '../constants.js';
-import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult } from '../types.js';
+import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult, PRRow } from '../types.js';
 import type { ResolvableItem } from './types.js';
 
 export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
@@ -183,23 +183,35 @@ export function buildHdfcUpiItems(
   return items;
 }
 
-/**
- * HDFC Payment Link's transaction-level items — same shape and bucket
- * meaning as `buildHdfcUpiItems()`, adapted for an order-number join
- * instead of an RRN one. `null` when no Payment Link report was uploaded.
- */
-export function buildHdfcLinkItems(
-  linkStmt: MatchResult<PaymentLinkRow> | null,
-): ResolvableItem[] {
-  if (!linkStmt) return [];
-  const items: ResolvableItem[] = [];
+/** Labels and id prefixes for one statement-backed source — see `buildStmtItems()`. */
+interface StmtItemScheme {
+  /** `globalId` prefix; `moduleForResolvableId()` reads it back. */
+  id: string;
+  name: string;
+  /** What the other side is called in a label. */
+  other: string;
+  /** What the join key is called. */
+  key: string;
+}
 
-  linkStmt.onlyPOS.forEach((x, i) => {
+/**
+ * A statement-backed source's transaction-level items — same shape and bucket
+ * meaning as `buildHdfcUpiItems()`. `[]` when no statement was uploaded.
+ */
+function buildStmtItems(
+  stmt: MatchResult<{ rrn: string; amount: number; date: Date | string }> | null | undefined,
+  { id, name, other, key }: StmtItemScheme,
+): ResolvableItem[] {
+  if (!stmt) return [];
+  const items: ResolvableItem[] = [];
+  const k = id.toLowerCase();
+
+  stmt.onlyPOS.forEach((x, i) => {
     items.push({
-      globalId: `LPOS-${i + 1}`,
-      targetKey: `lpos-${x.orders?.[0] || x.orderNo || ''}-${x.rrn || ''}`,
+      globalId: `${id}POS-${i + 1}`,
+      targetKey: `${k}pos-${x.orders?.[0] || x.orderNo || ''}-${x.rrn || ''}`,
       diff: -(x.amount || 0),
-      label: 'HDFC Link — Only in PR',
+      label: `${name} — Only in PR`,
       orderNo: (x.orders || [x.orderNo]).filter(Boolean).join(', '),
       rrn: x.rrn || '',
       appearsInExplanation: true,
@@ -207,15 +219,15 @@ export function buildHdfcLinkItems(
     });
   });
 
-  linkStmt.onlyTerm.forEach((x, i) => {
+  stmt.onlyTerm.forEach((x, i) => {
     items.push({
-      globalId: `LSTMT-${i + 1}`,
+      globalId: `${id}STMT-${i + 1}`,
       // Same round-trip concern `buildHdfcUpiItems` already documents: a
       // freshly-built `ReconResult` carries a real `Date`, a JSON-persisted
       // session carries its ISO-string serialisation — accept either.
-      targetKey: `lstmt-${x.rrn}-${x.date instanceof Date ? x.date.toISOString() : x.date}`,
+      targetKey: `${k}stmt-${x.rrn}-${x.date instanceof Date ? x.date.toISOString() : x.date}`,
       diff: +(x.amount || 0),
-      label: 'HDFC Link — Only in Statement',
+      label: `${name} — Only in ${other}`,
       orderNo: '',
       rrn: x.rrn || '',
       appearsInExplanation: true,
@@ -223,14 +235,14 @@ export function buildHdfcLinkItems(
     });
   });
 
-  linkStmt.reconRows
+  stmt.reconRows
     .filter((x) => Math.abs(x.diff) > AMOUNT_EPSILON)
     .forEach((x, i) => {
       items.push({
-        globalId: `LMM-${i + 1}`,
-        targetKey: `lmm-${x.rrn}`,
+        globalId: `${id}MM-${i + 1}`,
+        targetKey: `${k}mm-${x.rrn}`,
         diff: x.diff,
-        label: 'HDFC Link — Amount mismatch',
+        label: `${name} — Amount mismatch`,
         orderNo: (x.orders || []).filter(Boolean).join(', '),
         rrn: x.rrn || '',
         appearsInExplanation: true,
@@ -238,15 +250,15 @@ export function buildHdfcLinkItems(
       });
     });
 
-  // A duplicated ARN on the statement side is the same kind of rare,
+  // A duplicated key on the statement side is the same kind of rare,
   // bookkeeping-only edge case as HDFC UPI's own `dupRRN` bucket — a remark
   // can be attached, but it never blocks submission.
-  linkStmt.dupRRN.forEach((x, i) => {
+  stmt.dupRRN.forEach((x, i) => {
     items.push({
-      globalId: `LDUP-${i + 1}`,
-      targetKey: `ldup-${x.rrn}`,
+      globalId: `${id}DUP-${i + 1}`,
+      targetKey: `${k}dup-${x.rrn}`,
       diff: 0,
-      label: 'HDFC Link — Duplicate ARN',
+      label: `${name} — Duplicate ${key}`,
       orderNo: (x.orders || []).filter(Boolean).join(', '),
       rrn: x.rrn || '',
       appearsInExplanation: true,
@@ -255,4 +267,14 @@ export function buildHdfcLinkItems(
   });
 
   return items;
+}
+
+/** HDFC Payment Link's transaction-level items (`LPOS-N`/`LSTMT-N`/`LMM-N`/`LDUP-N`), keyed by ARN. */
+export function buildHdfcLinkItems(linkStmt: MatchResult<PaymentLinkRow> | null): ResolvableItem[] {
+  return buildStmtItems(linkStmt, { id: 'L', name: 'HDFC Link', other: 'Statement', key: 'ARN' });
+}
+
+/** Digitory's transaction-level items (`DGPOS-N`/`DGSTMT-N`/`DGMM-N`/`DGDUP-N`), keyed by Auth Code. */
+export function buildDigitoryItems(digitoryStmt: MatchResult<PRRow> | null | undefined): ResolvableItem[] {
+  return buildStmtItems(digitoryStmt, { id: 'DG', name: 'Digitory', other: 'Digitory Report', key: 'Auth Code' });
 }

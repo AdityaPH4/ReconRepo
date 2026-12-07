@@ -30,7 +30,7 @@ import { diffClass } from '@/components/ui/table';
 import { modalKindForRemark } from './types';
 import { useJustification } from './JustificationProvider';
 
-type Source = 'cash' | 'upi' | 'bank' | 'hdfc_link';
+type Source = 'cash' | 'upi' | 'bank' | 'hdfc_link' | 'digitory';
 
 const REMARKS_BY_SOURCE: Record<Source, { excess: readonly string[]; shortage: readonly string[] }> = {
   cash: { excess: CASH_REMARKS_EXCESS, shortage: CASH_REMARKS_SHORTAGE },
@@ -44,6 +44,7 @@ const REMARKS_BY_SOURCE: Record<Source, { excess: readonly string[]; shortage: r
   // deduct TDS on an HDFC Link collection. Easy to move onto the TDS-aware
   // list later if that turns out to happen too.
   hdfc_link: { excess: REMARKS_EXCESS, shortage: REMARKS_SHORTAGE },
+  digitory: { excess: REMARKS_EXCESS, shortage: REMARKS_SHORTAGE },
 };
 
 /** BOH Clear's locked-source label per aggregate tab — legacy's `_sourceLabel` per `openBohClearFrom*`; `hdfc_link` has no legacy equivalent. */
@@ -52,6 +53,7 @@ const BOH_LOCKED_SOURCE: Record<Source, string> = {
   upi: 'Static UPI',
   bank: 'Bank Transfer',
   hdfc_link: 'HDFC Link',
+  digitory: 'Digitory',
 };
 
 export function AggregateJustificationPanel({
