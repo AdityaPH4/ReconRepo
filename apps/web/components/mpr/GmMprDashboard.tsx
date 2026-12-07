@@ -38,9 +38,13 @@ export function GmMprDashboard() {
     if (!selectedDate) return;
     setDaySession(null);
     setDayError(null);
+    let current = true; // a slow answer for a day already clicked away from must not replace the newer one
     getGmMprDaySession(selectedDate)
-      .then(setDaySession)
-      .catch((err) => setDayError(err instanceof ApiError ? err.message : 'Failed to load that day.'));
+      .then((s) => current && setDaySession(s))
+      .catch((err) => current && setDayError(err instanceof ApiError ? err.message : 'Failed to load that day.'));
+    return () => {
+      current = false;
+    };
   }, [selectedDate, refreshNonce]);
 
   return (

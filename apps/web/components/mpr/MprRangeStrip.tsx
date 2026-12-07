@@ -36,9 +36,13 @@ export function MprRangeStrip({ outlet, refreshKey, selectedDate, onSelectDate }
 
   useEffect(() => {
     setError(null);
+    let current = true; // a slow answer for an outlet already switched away from must not replace the newer one
     getMprRangeCounters(outlet)
-      .then(setData)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load the 30-day view.'));
+      .then((d) => current && setData(d))
+      .catch((err) => current && setError(err instanceof ApiError ? err.message : 'Failed to load the 30-day view.'));
+    return () => {
+      current = false;
+    };
   }, [outlet, refreshKey]);
 
   if (error) return <div className="alert alert-err mb-4"><span>✕</span><span>{error}</span></div>;

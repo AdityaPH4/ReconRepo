@@ -26,20 +26,28 @@ export function MprApp() {
   const user = useCurrentUser();
   const [selectedOutlet, setSelectedOutlet] = useState('ALL');
   const [selectedDate, setSelectedDate] = useState(() => todayIsoIST());
-  const [session, setSession] = useState<MprSessionDTO | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  // What was loaded, and for which outlet/date. A result is shown only for the view it was loaded for: switching dates
+  // used to flash the previous date's result (usually today's "no runs") first, and a slow answer for a date already
+  // clicked away from could overwrite the newer one.
+  const viewKey = `${selectedOutlet}|${selectedDate}|${refreshNonce}`;
+  const [loaded, setLoaded] = useState<{ key: string; session: MprSessionDTO | null; error: string | null } | null>(null);
 
   useEffect(() => {
     if (user.role === 'gm') return;
-    setLoading(true);
-    setError(null);
+    const key = `${selectedOutlet}|${selectedDate}|${refreshNonce}`;
+    let current = true;
     getAdminMprDaySession(selectedDate, selectedOutlet)
-      .then(setSession)
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load that date.'))
-      .finally(() => setLoading(false));
+      .then((session) => current && setLoaded({ key, session, error: null }))
+      .catch((err) => current && setLoaded({ key, session: null, error: err instanceof ApiError ? err.message : 'Failed to load that date.' }));
+    return () => {
+      current = false;
+    };
   }, [user.role, selectedDate, selectedOutlet, refreshNonce]);
+
+  const loading = loaded?.key !== viewKey;
+  const session = loading ? null : loaded!.session;
+  const error = loading ? null : loaded!.error;
 
   if (user.role === 'gm') {
     return (
