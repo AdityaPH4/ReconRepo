@@ -93,6 +93,8 @@ export interface JustificationEntry {
   bohClearanceId: string | null;
   /** Set when this entry's remark is "TDS Deducted" — the repository entry it created. */
   createdTdsEntryId: string | null;
+  /** Set on an "Unused Cover Charge" added automatically by an Advance Applied: that entry's id, so the two are removed together. */
+  unusedCoverForEntryId?: string | null;
   createdAt: string;
 }
 

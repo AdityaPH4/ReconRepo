@@ -130,6 +130,7 @@ export function AggregateJustificationPanel({
         amount: 0,
         direction,
         lockedSource: modalKind === 'boh-clear' ? lockedSource : undefined,
+        tabShortage: modalKind === 'advance-applied' && remaining !== null && remaining < -0.5 ? -remaining : undefined,
         // Neither remark needs an RRN (`NO_RRN_REMARKS`) — legacy resets any
         // typed RRN before opening (`upiRRNReset()`), matching `resetForm()` below.
         rrn: undefined,

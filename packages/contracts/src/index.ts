@@ -464,6 +464,11 @@ export interface ApplyAdvanceRequest {
   source: JustificationSourceDTO;
   targetKey: string | null;
   advanceIds: string[];
+  /**
+   * The shortage being explained: the row's own, or the tab's remaining one. When the selected advances add up to
+   * more and a cover charge is among them, the extra (up to the cover charges' balance) is added as "Unused Cover Charge".
+   */
+  shortageAmount?: number | null;
 }
 
 /** Backs "add to BOH repository" from the Bills-on-Hold tab — staged until submit. */

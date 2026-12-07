@@ -286,7 +286,10 @@ export function removeEntry(state: JustificationState, entryId: string): Justifi
   const entry = state.entries.find((e) => e.id === entryId);
   if (!entry) return state;
 
-  let next: JustificationState = { ...state, entries: state.entries.filter((e) => e.id !== entryId) };
+  let next: JustificationState = {
+    ...state,
+    entries: state.entries.filter((e) => e.id !== entryId && e.unusedCoverForEntryId !== entryId),
+  };
 
   if (entry.createdAdvanceId) {
     next = removeAdvance(next, entry.createdAdvanceId);
@@ -323,6 +326,7 @@ function removeAdvance(state: JustificationState, advanceId: string): Justificat
   );
   const allApplicationIdsToRelease = new Set(entriesToRemove.flatMap((e) => appliedApplicationIdsOf(e)));
   const entryIdsToRemove = new Set(entriesToRemove.map((e) => e.id));
+  for (const e of state.entries) if (e.unusedCoverForEntryId && entryIdsToRemove.has(e.unusedCoverForEntryId)) entryIdsToRemove.add(e.id);
 
   return {
     ...state,
@@ -525,7 +529,19 @@ export function applyAdvance(
   const balances = advances.map((advance) => advanceBalance(advance, ctx.applications));
   const totalAmount = balances.reduce((s, b) => s + b, 0);
 
-  assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'shortage', totalAmount, ctx.allItems);
+  // A cover charge can be redeemed for less than was paid (₹1,000 collected, ₹900 used): the extra over the
+  // shortage becomes "Unused Cover Charge" automatically. Only a cover charge may be left partly unused.
+  const coverBalance = balances.reduce((s, b, i) => s + (advances[i]!.isCoverCharge ? b : 0), 0);
+  const shortage = req.shortageAmount && req.shortageAmount > 0 ? req.shortageAmount : null;
+  const surplus = shortage === null ? 0 : totalAmount - shortage;
+  if (req.targetKey && surplus >= AMOUNT_EPSILON && surplus - coverBalance >= AMOUNT_EPSILON) {
+    throw new JustificationError(
+      `The selected advances come to ₹${totalAmount.toFixed(2)}, ₹${surplus.toFixed(2)} more than the shortage. Only a cover charge can be left partly unused.`,
+    );
+  }
+  const unused = surplus >= AMOUNT_EPSILON ? Math.min(surplus, coverBalance) : 0;
+
+  assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'shortage', totalAmount - unused, ctx.allItems);
 
   const appliedDate = new Date().toISOString().slice(0, 10);
   const applications: AdvanceApplication[] = advances.map((advance, i) => ({
@@ -545,10 +561,24 @@ export function applyAdvance(
     targetKey: req.targetKey ?? null,
     appliedApplicationIds: applications.map((a) => a.id),
   });
+  const unusedEntry =
+    unused >= AMOUNT_EPSILON
+      ? [
+          newEntry({
+            source: req.source,
+            direction: 'excess',
+            remark: 'Unused Cover Charge',
+            amount: Math.round(unused * 100) / 100,
+            targetKey: req.targetKey ?? null,
+            description: 'Added automatically: part of the cover charge not used',
+            unusedCoverForEntryId: entry.id,
+          }),
+        ]
+      : [];
 
   return {
     ...state,
-    entries: [...state.entries, entry],
+    entries: [...state.entries, entry, ...unusedEntry],
     draftApplications: [...state.draftApplications, ...applications],
   };
 }

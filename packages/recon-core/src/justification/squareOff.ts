@@ -146,9 +146,10 @@ export function isSquareOffResolved(
   if (net === null) return false;
   if (Math.abs(net) < AMOUNT_EPSILON) return true;
   const key = squareOffGroupKey(map, id);
-  const residual = key ? entries.find((e) => e.targetKey === key) : undefined;
-  if (!residual) return false;
-  const signed = residual.direction === 'excess' ? residual.amount : -residual.amount;
+  // Usually one residual entry; an Advance Applied with its automatic Unused Cover Charge is two, judged together.
+  const residuals = key ? entries.filter((e) => e.targetKey === key) : [];
+  if (!residuals.length) return false;
+  const signed = residuals.reduce((s, e) => s + (e.direction === 'excess' ? e.amount : -e.amount), 0);
   return amountsEqual(net, signed);
 }
 

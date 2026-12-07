@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { emptyJustificationState } from '@toit/recon-core';
-import { addEntry, recordAdvance } from '../src/services/justificationService.ts';
+import { addEntry, applyAdvance, recordAdvance, removeEntry } from '../src/services/justificationService.ts';
 
 const angel = (amount: number, angelTreeCards: number | null, direction: 'excess' | 'shortage' = 'excess') =>
   addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction, remark: 'Angel Tree Card', amount, angelTreeCards }, []);
@@ -60,5 +60,49 @@ describe('Advance Received: event advance or cover charge', () => {
     const a = record({ isCoverCharge: false, voucherCode: '048213' });
     assert.deepEqual([a.isCoverCharge, a.voucherCode ?? null], [false, null]);
     assert.equal(record({}).isCoverCharge, false);
+  });
+});
+
+describe('Advance Applied: a cover charge only partly used', () => {
+  const adv = (id: string, amount: number, isCoverCharge: boolean) => ({
+    id, outlet: 'PUNT' as const, custName: id, phone: null, eventDate: '2026-11-21', notes: null, originalAmount: amount,
+    recordedDate: '2026-11-20', recordedBySessionId: 's0', status: 'open' as const, closedAt: null, closedBy: null, closedReason: null, isCoverCharge,
+  });
+  const ctx = (advances: ReturnType<typeof adv>[]) => ({ sessionId: 's2', allItems: [], advances, applications: [] });
+  const apply = (advances: ReturnType<typeof adv>[], targetKey: string | null, shortageAmount?: number) =>
+    applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey, advanceIds: advances.map((a) => a.id), shortageAmount }, ctx(advances));
+  const shape = (s: ReturnType<typeof apply>) => s.entries.map((e) => [e.remark, e.direction, e.amount]);
+
+  it('₹1,000 cover charge against a ₹900 shortage: applies ₹1,000 and adds ₹100 Unused Cover Charge on the same row', () => {
+    const s = apply([adv('cc', 1000, true)], 'pos-1', 900);
+    assert.deepEqual(shape(s), [['Advance Applied', 'shortage', 1000], ['Unused Cover Charge', 'excess', 100]]);
+    assert.equal(s.entries[1]!.targetKey, 'pos-1');
+    assert.equal(s.entries[1]!.unusedCoverForEntryId, s.entries[0]!.id);
+  });
+
+  it('removing the Advance Applied entry also removes its Unused Cover Charge', () => {
+    const s = apply([adv('cc', 1000, true)], 'pos-1', 900);
+    assert.deepEqual(removeEntry(s, s.entries[0]!.id).entries, []);
+  });
+
+  it('works on an aggregate tab too, from the tab’s remaining shortage', () => {
+    assert.deepEqual(shape(apply([adv('cc', 1000, true)], null, 900)), [['Advance Applied', 'shortage', 1000], ['Unused Cover Charge', 'excess', 100]]);
+  });
+
+  it('adds nothing when the advance fits the shortage exactly, or no shortage is known', () => {
+    assert.deepEqual(shape(apply([adv('cc', 900, true)], 'pos-1', 900)), [['Advance Applied', 'shortage', 900]]);
+    assert.deepEqual(shape(apply([adv('cc', 1000, true)], null)), [['Advance Applied', 'shortage', 1000]]);
+  });
+
+  it('never treats an event advance as partly used', () => {
+    assert.deepEqual(shape(apply([adv('ev', 1000, false)], null, 900)), [['Advance Applied', 'shortage', 1000]]);
+    assert.throws(() => apply([adv('ev', 1000, false)], 'pos-1', 900), /cover charge/);
+  });
+
+  it('only the cover-charge part can be left unused when mixed with an event advance', () => {
+    // ₹500 event + ₹1,000 cover = ₹1,500 against ₹1,200: ₹300 of the cover charge unused.
+    assert.deepEqual(shape(apply([adv('ev', 500, false), adv('cc', 1000, true)], 'pos-1', 1200)), [['Advance Applied', 'shortage', 1500], ['Unused Cover Charge', 'excess', 300]]);
+    // ...but ₹1,500 against ₹400 would leave ₹1,100 over, more than the ₹1,000 cover charge.
+    assert.throws(() => apply([adv('ev', 500, false), adv('cc', 1000, true)], 'pos-1', 400), /cover charge/);
   });
 });

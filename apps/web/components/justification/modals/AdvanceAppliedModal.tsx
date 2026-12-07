@@ -37,14 +37,16 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.meta.id]);
 
-  const selectedTotal = useMemo(() => {
-    if (!advances) return 0;
-    return advances
-      .filter((a) => selectedIds.has(a.advance.id))
-      .reduce((s, a) => s + a.balance, 0);
-  }, [advances, selectedIds]);
+  const selected = useMemo(() => (advances ?? []).filter((a) => selectedIds.has(a.advance.id)), [advances, selectedIds]);
+  const selectedTotal = selected.reduce((s, a) => s + a.balance, 0);
+  // A cover charge may be redeemed for less than was paid: the extra goes to "Unused Cover Charge" automatically.
+  const coverSelected = selected.reduce((s, a) => s + (a.advance.isCoverCharge ? a.balance : 0), 0);
+  const shortage = exactAmount ?? request.tabShortage;
+  const surplus = shortage === undefined ? 0 : selectedTotal - shortage;
+  const unused = surplus >= AMOUNT_EPSILON ? Math.min(surplus, coverSelected) : 0;
 
-  const matchesExact = exactAmount === undefined || Math.abs(selectedTotal - exactAmount) < AMOUNT_EPSILON;
+  const matchesExact =
+    exactAmount === undefined || (selectedTotal - exactAmount > -AMOUNT_EPSILON && surplus - coverSelected < AMOUNT_EPSILON);
   const canApply = selectedIds.size > 0 && matchesExact;
 
   function toggle(advanceId: string) {
@@ -73,6 +75,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
         source: request.source,
         targetKey: request.targetKey,
         advanceIds: [...selectedIds],
+        shortageAmount: shortage ?? null,
       });
       onSaved(updated);
     } catch (err) {
@@ -99,7 +102,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
     >
       <p className="text-body mb-1">
         {exactAmount
-          ? 'Select one or more advances — their balances must add up to the shortage amount below.'
+          ? 'Select one or more advances — their balances must add up to the shortage amount below. A cover charge may be more; its unused part is recorded automatically.'
           : 'Select one or more advances — each one’s full remaining balance will be used.'}
       </p>
       {exactAmount !== undefined && (
@@ -114,9 +117,9 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
               <p className={`info-value ${matchesExact ? 'text-ok' : 'text-err'}`}>{fmt(selectedTotal)}</p>
             </div>
             <div className="info-card">
-              <p className="info-label">{matchesExact ? 'Status' : 'Still needed'}</p>
+              <p className="info-label">{matchesExact ? 'Status' : selectedTotal < exactAmount ? 'Still needed' : 'Over by'}</p>
               <p className={`info-value ${matchesExact ? 'text-ok' : 'text-err'}`}>
-                {matchesExact ? '✓ Matches' : fmt(exactAmount - selectedTotal)}
+                {matchesExact ? '✓ Matches' : selectedTotal < exactAmount ? fmt(exactAmount - selectedTotal) : fmt(selectedTotal - exactAmount)}
               </p>
             </div>
           </div>
@@ -125,6 +128,11 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
       {exactAmount === undefined && selectedIds.size > 0 && (
         <p className="text-tiny text-ink-3 mb-3">
           Selected {selectedIds.size} advance{selectedIds.size === 1 ? '' : 's'} — total {fmt(selectedTotal)}.
+        </p>
+      )}
+      {unused > 0 && matchesExact && (
+        <p className="text-tiny text-accent-ink font-semibold mb-3">
+          {fmt(unused)} of the cover charge is not used — it will be added as &quot;Unused Cover Charge&quot; automatically.
         </p>
       )}
       {error && (
@@ -158,6 +166,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
                     <div className="min-w-0">
                       <p className={`text-body ${selected ? 'font-bold text-accent-ink' : 'font-semibold'}`}>
                         {advance.custName}
+                        {advance.isCoverCharge && <span className="pill ml-2">Cover charge</span>}
                         {advance.eventDate && (
                           <span className="text-ink-3 font-normal"> · 📅 {fmtEventDate(advance.eventDate)}</span>
                         )}
