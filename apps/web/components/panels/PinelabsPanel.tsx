@@ -19,6 +19,7 @@ import type { Jsonified } from '@toit/contracts';
 import type { PinelabsResult, ResolvableItem } from '@toit/recon-core/display';
 import {
   AMOUNT_EPSILON,
+  isMaterial,
   buildPinelabsItems,
   fmt,
   fmtDate,
@@ -57,7 +58,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
   // A row counts as reconciled if it ties within tolerance, or if it is a
   // Manual APOS row the engine auto-squared-off.
   const isReconciled = (x: ReconRow) =>
-    Math.abs(x.diff ?? 0) < AMOUNT_EPSILON || x.squaredOff;
+    !isMaterial(x.diff ?? 0) || x.squaredOff;
 
   const reconciled = useMemo(
     () => pinelabs.reconRows.filter(isReconciled),

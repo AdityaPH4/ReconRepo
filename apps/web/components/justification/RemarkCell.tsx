@@ -23,6 +23,9 @@ import {
   REMARKS_SHORTAGE_WITH_TDS,
   fmt,
   isEligibleSquareOffPartner,
+  moduleForEntry,
+  moduleForResolvableId,
+  SUBMISSION_MODULE_LABELS,
   squareOffComponent,
   squareOffGroupKey,
   squareOffNet,
@@ -40,7 +43,7 @@ interface Props {
 }
 
 export function RemarkCell({ source, item, allItems }: Props) {
-  const { session, locked, updateSession, openModal } = useJustification();
+  const { session, lockedFor, updateSession, openModal } = useJustification();
   const [busy, setBusy] = useState(false);
 
   const entries = session.justification.entries.filter((e) => e.source === source);
@@ -145,6 +148,12 @@ export function RemarkCell({ source, item, allItems }: Props) {
     target: { targetKey: string; amount: number; direction: DirectionDTO; existingEntryId: string | null; rrn?: string },
     remark: string,
   ) {
+    // Advance and Bill on Hold remarks belong to their own part of the day, which may already be submitted.
+    const part = moduleForEntry({ source, remark });
+    if (lockedFor(part)) {
+      window.alert(`${SUBMISSION_MODULE_LABELS[part!]} is already submitted and can no longer be edited.`);
+      return;
+    }
     setBusy(true);
     try {
       let base = session;
@@ -255,7 +264,7 @@ export function RemarkCell({ source, item, allItems }: Props) {
     }
   }
 
-  const disabled = locked || busy;
+  const disabled = lockedFor(moduleForResolvableId(item.globalId)) || busy;
 
   return (
     <div className="flex items-center gap-1">

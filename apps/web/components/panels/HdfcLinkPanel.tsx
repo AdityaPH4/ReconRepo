@@ -30,7 +30,7 @@ import type {
   SquareOffMap,
 } from '@toit/recon-core/display';
 import {
-  AMOUNT_EPSILON,
+  isMaterial,
   buildDigitoryItems,
   buildHdfcLinkItems,
   digitoryCompleteness,
@@ -121,11 +121,11 @@ function StmtPanel({
   const [sub, setSub] = useState<SubTab>('unreconciled');
 
   const mismatched = useMemo(
-    () => linkStmt.reconRows.filter((x) => Math.abs(x.diff ?? 0) > AMOUNT_EPSILON),
+    () => linkStmt.reconRows.filter((x) => isMaterial(x.diff ?? 0)),
     [linkStmt.reconRows],
   );
   const matched = useMemo(
-    () => linkStmt.reconRows.filter((x) => Math.abs(x.diff ?? 0) <= AMOUNT_EPSILON),
+    () => linkStmt.reconRows.filter((x) => !isMaterial(x.diff ?? 0)),
     [linkStmt.reconRows],
   );
   const { buildItems } = scheme;

@@ -60,7 +60,7 @@ const SOURCE_MODULE: Partial<Record<JustificationSource, SubmissionModule>> = {
  * else (shouldn't happen in practice — `'boh'` only ever carries "Bill on
  * Hold Cleared" — but typed honestly rather than asserted).
  */
-export function moduleForEntry(entry: Pick<JustificationEntry, 'source' | 'remark'>): SubmissionModule | null {
+export function moduleForEntry(entry: { source: JustificationEntry['source']; remark: string }): SubmissionModule | null {
   if (entry.remark === 'Advance Received' || entry.remark === 'Advance Applied') return 'advances';
   if (entry.remark === 'Bill on Hold Cleared') return 'bills';
   return SOURCE_MODULE[entry.source] ?? null;
@@ -75,6 +75,11 @@ export function moduleForEntry(entry: Pick<JustificationEntry, 'source' | 'remar
  * DGMM/DGDUP), and every Pinelabs id (POS/PL/MM/DUP/ADP/ADPL) starts with
  * none of those — so no item lookup is needed.
  */
+/** Whether a module can no longer be edited because it was already submitted — the one rule the server enforces and the screen shows. */
+export function isModuleLocked(submittedModules: readonly SubmissionModule[], module: SubmissionModule | null): boolean {
+  return module !== null && submittedModules.includes(module);
+}
+
 export function moduleForResolvableId(globalId: string): SubmissionModule {
   if (globalId.startsWith('DG')) return 'digitory';
   if (globalId.startsWith('U')) return 'upi';

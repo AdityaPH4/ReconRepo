@@ -9,7 +9,8 @@
  */
 
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import type { SessionDTO } from '@toit/contracts';
+import type { SessionDTO, SubmissionModuleDTO } from '@toit/contracts';
+import { isModuleLocked } from '@toit/recon-core/display';
 import { AdvanceAppliedModal } from './modals/AdvanceAppliedModal';
 import { AdvanceReceivedModal } from './modals/AdvanceReceivedModal';
 import { AngelTreeCardModal } from './modals/AngelTreeCardModal';
@@ -24,6 +25,8 @@ import type { ModalRequest } from './types';
 interface JustificationCtxValue {
   session: SessionDTO;
   locked: boolean;
+  /** True once the whole day is submitted, or this part of it is — the same per-part rule the server enforces. */
+  lockedFor: (module: SubmissionModuleDTO | null) => boolean;
   updateSession: (session: SessionDTO) => void;
   openModal: (request: ModalRequest) => void;
 }
@@ -51,6 +54,7 @@ export function JustificationProvider({
   const value: JustificationCtxValue = {
     session,
     locked,
+    lockedFor: (module) => locked || isModuleLocked(session.meta.submittedModules ?? [], module),
     updateSession: onSessionUpdate,
     openModal: (request) => {
       if (!locked) setModal(request);

@@ -106,6 +106,7 @@ export { appliedApplicationIdsOf, emptyJustificationState } from './justificatio
 export {
   SUBMISSION_MODULES,
   SUBMISSION_MODULE_LABELS,
+  isModuleLocked,
   moduleForEntry,
   moduleForResolvableId,
 } from './justification/submissionModules.js';

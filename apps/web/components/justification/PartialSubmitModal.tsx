@@ -17,7 +17,7 @@
 
 import { useMemo, useState } from 'react';
 import type { SessionDTO, SubmissionModuleDTO, SubmitGateDTO } from '@toit/contracts';
-import { SUBMISSION_MODULES, SUBMISSION_MODULE_LABELS } from '@toit/recon-core/display';
+import { SUBMISSION_MODULES, SUBMISSION_MODULE_LABELS, THRESHOLD, fmt } from '@toit/recon-core/display';
 import { ApiError, submitPartial } from '@/lib/api';
 import { ModalShell } from './ModalShell';
 
@@ -63,6 +63,9 @@ export function PartialSubmitModal({
   const selectedList = useMemo(() => availableModules.filter((m) => selected.has(m)), [availableModules, selected]);
   const unresolvedSelected = selectedList.filter((m) => !isModuleResolved(session.submitGate, m));
   const resolvedSelected = selectedList.filter((m) => isModuleResolved(session.submitGate, m));
+  // Ticking every remaining part finishes the day, which the server also judges on the day's ₹300 limit (the gate's own residual).
+  const completesDay = availableModules.length > 0 && selectedList.length === availableModules.length;
+  const dayOverLimit = completesDay && Math.abs(session.submitGate.residual) > THRESHOLD;
 
   function toggle(module: SubmissionModuleDTO) {
     setSelected((prev) => {
@@ -152,7 +155,7 @@ export function PartialSubmitModal({
             type="button"
             className="btn btn-primary"
             onClick={handleSubmitClick}
-            disabled={selectedList.length === 0 || submitting}
+            disabled={selectedList.length === 0 || submitting || dayOverLimit}
           >
             Submit {selectedList.length ? `(${selectedList.length})` : ''}
           </button>
@@ -174,6 +177,15 @@ export function PartialSubmitModal({
           );
         })}
       </div>
+      {dayOverLimit && (
+        <div className="alert alert-warn mt-3">
+          <span>⚠</span>
+          <span>
+            This would finish the day, but {fmt(Math.abs(session.submitGate.residual))} is still unexplained across the day (limit{' '}
+            {fmt(THRESHOLD)}). Explain it first, or untick a part to submit the rest now.
+          </span>
+        </div>
+      )}
       {lockedModules.length > 0 && (
         <p className="text-tiny text-ink-3 mt-3">
           Already submitted: {lockedModules.map((m) => SUBMISSION_MODULE_LABELS[m]).join(', ')}.

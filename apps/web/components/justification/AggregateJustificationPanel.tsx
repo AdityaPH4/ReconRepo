@@ -23,7 +23,9 @@ import {
   REMARKS_EXCESS,
   REMARKS_SHORTAGE,
   REMARKS_SHORTAGE_WITH_TDS,
+  SUBMISSION_MODULE_LABELS,
   fmt,
+  moduleForEntry,
 } from '@toit/recon-core/display';
 import { ApiError, addJustificationEntry, removeJustificationEntry } from '@/lib/api';
 import { diffClass } from '@/components/ui/table';
@@ -72,7 +74,13 @@ export function AggregateJustificationPanel({
    */
   diff?: number | null;
 }) {
-  const { session, locked, updateSession, openModal } = useJustification();
+  const { session, lockedFor, updateSession, openModal } = useJustification();
+  // This tab's own part of the day; Advance and Bill on Hold remarks belong to theirs (checked per remark below).
+  const tabLocked = lockedFor(moduleForEntry({ source, remark: '' }));
+  const remarkLockedError = (r: string) => {
+    const part = moduleForEntry({ source, remark: r });
+    return lockedFor(part) ? `${SUBMISSION_MODULE_LABELS[part!]} is already submitted and can no longer be edited.` : null;
+  };
   const [direction, setDirection] = useState<'excess' | 'shortage'>('excess');
   const [remark, setRemark] = useState('');
   const [description, setDescription] = useState('');
@@ -120,7 +128,8 @@ export function AggregateJustificationPanel({
    */
   function handleRemarkSelect(newRemark: string) {
     setRemark(newRemark);
-    setError(null);
+    setError(remarkLockedError(newRemark));
+    if (remarkLockedError(newRemark)) return;
     const modalKind = modalKindForRemark(newRemark);
     if (modalKind === 'boh-clear' || modalKind === 'advance-applied') {
       openModal({
@@ -142,6 +151,11 @@ export function AggregateJustificationPanel({
   async function handleAdd() {
     if (!remark) {
       setError('Select a remark.');
+      return;
+    }
+    const lockedMessage = remarkLockedError(remark);
+    if (lockedMessage) {
+      setError(lockedMessage);
       return;
     }
     const amt = Number.parseFloat(amount);
@@ -251,7 +265,7 @@ export function AggregateJustificationPanel({
         </div>
       )}
 
-      {!locked && (
+      {!tabLocked && (
         <div className="entry-form p-5">
           <h4 className="font-semibold text-body mb-3">Add {title.toLowerCase()} justification</h4>
           <div className="field-grid">
@@ -367,7 +381,7 @@ export function AggregateJustificationPanel({
                       {fmt(e.amount)}
                     </td>
                     <td>
-                      {!locked && (
+                      {!lockedFor(moduleForEntry(e)) && (
                         <button type="button" className="btn btn-sm" onClick={() => handleRemove(e)}>
                           Remove
                         </button>

@@ -23,7 +23,8 @@ import { useJustification } from '@/components/justification/JustificationProvid
 type Row = Jsonified<PRRow>;
 
 export function BillsOnHoldPanel({ rows, totals }: { rows: Row[]; totals: PanelTotalsDTO }) {
-  const { session, locked, updateSession, openModal } = useJustification();
+  const { session, lockedFor, updateSession, openModal } = useJustification();
+  const locked = lockedFor('bills');
   const [open, setOpen] = useState<EligibleBohEntryDTO[] | null>(null);
 
   useEffect(() => {

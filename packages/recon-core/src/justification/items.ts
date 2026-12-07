@@ -12,7 +12,7 @@
  * happened.
  */
 
-import { AMOUNT_EPSILON } from '../constants.js';
+import { isMaterial } from '../util/money.js';
 import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult, PRRow } from '../types.js';
 import type { ResolvableItem } from './types.js';
 
@@ -46,7 +46,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
   });
 
   pinelabs.reconRows
-    .filter((x) => Math.abs(x.diff) > AMOUNT_EPSILON && !x.squaredOff)
+    .filter((x) => isMaterial(x.diff) && !x.squaredOff)
     .forEach((x, i) => {
       items.push({
         globalId: `MM-${i + 1}`,
@@ -143,7 +143,7 @@ export function buildHdfcUpiItems(
   });
 
   upiHdfc.reconRows
-    .filter((x) => Math.abs(x.diff) > AMOUNT_EPSILON)
+    .filter((x) => isMaterial(x.diff))
     .forEach((x, i) => {
       items.push({
         globalId: `UMM-${i + 1}`,
@@ -236,7 +236,7 @@ function buildStmtItems(
   });
 
   stmt.reconRows
-    .filter((x) => Math.abs(x.diff) > AMOUNT_EPSILON)
+    .filter((x) => isMaterial(x.diff))
     .forEach((x, i) => {
       items.push({
         globalId: `${id}MM-${i + 1}`,

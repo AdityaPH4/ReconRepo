@@ -28,9 +28,7 @@ import { assertNotLockedByNextDay, assertReconAllowed } from '../services/approv
 import {
   buildExplanationItems,
   computeSubmitGate,
-  isEverySubmissionModuleLocked,
-  planModuleCommit,
-  removeCommittedFromState,
+  planPartialSubmit,
   visibleSessionApplications,
 } from '../services/justificationService.js';
 import {
@@ -556,14 +554,19 @@ sessionsRouter.post('/:id/submit-partial', async (req, res, next) => {
       }
     }
 
+    // Worked out in full first: a submit that finishes the day is judged on the day's ₹300 limit before anything below is written.
+    const partial = planPartialSubmit(session, moduleIds);
+    if (partial.dayGate && !partial.dayGate.ok) {
+      res.status(409).json({ error: 'Cannot submit: not fully justified.', details: { blockers: partial.dayGate.blockers.join(' ') } });
+      return;
+    }
+
     const outlet = session.meta.outlet;
     const advanceStore = getAdvanceStore();
     const bohStore = getBohStore();
     const tdsStore = getTdsStore();
 
-    let justification = session.justification;
-    for (const module of moduleIds) {
-      const plan = planModuleCommit(justification, module);
+    for (const plan of partial.plans) {
       for (const advance of plan.advances) await advanceStore.create(advance);
       for (const application of plan.applications) await advanceStore.recordApplication(application);
       for (const tds of plan.tdsEntries) await tdsStore.create(tds);
@@ -586,17 +589,15 @@ sessionsRouter.post('/:id/submit-partial', async (req, res, next) => {
       for (const clearance of plan.bohClearances) {
         await bohStore.clear(clearance.bohEntryId, clearance.clearedDate, session.meta.id);
       }
-      justification = removeCommittedFromState(justification, plan);
     }
 
-    const nextSubmittedModules = [...alreadyLocked, ...moduleIds];
     const updatedSession: SessionDTO = {
       ...session,
-      justification,
-      meta: { ...session.meta, submittedModules: nextSubmittedModules },
+      justification: partial.justification,
+      meta: { ...session.meta, submittedModules: partial.submittedModules },
     };
 
-    if (isEverySubmissionModuleLocked(nextSubmittedModules)) {
+    if (partial.completesDay) {
       const saved = await finalizeSubmit(updatedSession, req.user.email);
       res.json(saved);
       return;

@@ -19,7 +19,7 @@
 import type { Jsonified } from '@toit/contracts';
 import type { HdfcStatementRow, MatchResult, ResolvableItem } from '@toit/recon-core/display';
 import {
-  AMOUNT_EPSILON,
+  isMaterial,
   buildHdfcUpiItems,
   fmt,
   fmtDate,
@@ -52,11 +52,11 @@ export function HdfcUpiPanel({ upiHdfc }: { upiHdfc: UpiHdfc }) {
   const [sub, setSub] = useState<SubTab>('unreconciled');
 
   const mismatched = useMemo(
-    () => upiHdfc.reconRows.filter((x) => Math.abs(x.diff ?? 0) > AMOUNT_EPSILON),
+    () => upiHdfc.reconRows.filter((x) => isMaterial(x.diff ?? 0)),
     [upiHdfc.reconRows],
   );
   const matched = useMemo(
-    () => upiHdfc.reconRows.filter((x) => Math.abs(x.diff ?? 0) <= AMOUNT_EPSILON),
+    () => upiHdfc.reconRows.filter((x) => !isMaterial(x.diff ?? 0)),
     [upiHdfc.reconRows],
   );
   const allItems = useMemo(() => buildHdfcUpiItems(upiHdfc as never), [upiHdfc]);

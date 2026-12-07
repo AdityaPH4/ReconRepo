@@ -38,6 +38,7 @@ import {
   isAdvanceClosed,
   isAdvanceExhausted,
   isSquareOffGroupKey,
+  isModuleLocked,
   moduleForEntry,
   moduleForResolvableId,
   squareOffGroupKey,
@@ -69,7 +70,7 @@ export class JustificationError extends Error {
 
 /** Throws if `module` (or, for an entry with no module of its own, nothing) is already locked by a prior partial submission. */
 export function assertModuleEditable(submittedModules: readonly SubmissionModule[], module: SubmissionModule | null): void {
-  if (module !== null && submittedModules.includes(module)) {
+  if (isModuleLocked(submittedModules, module)) {
     throw new JustificationError('This module has already been submitted and can no longer be edited.');
   }
 }
@@ -136,6 +137,33 @@ export function removeCommittedFromState(state: JustificationState, plan: Module
 /** Every module locked once this commit also goes through — used to decide whether a partial submit should auto-promote to a full submit. */
 export function isEverySubmissionModuleLocked(submittedModules: readonly SubmissionModule[]): boolean {
   return SUBMISSION_MODULES.every((m) => submittedModules.includes(m));
+}
+
+export interface PartialSubmitPlan {
+  /** What each selected module commits to the shared lists, in order. */
+  plans: ModuleCommitPlan[];
+  /** The session's draft state once those are committed. */
+  justification: JustificationState;
+  submittedModules: SubmissionModule[];
+  /** This submit locks the last module, so it finishes the day. */
+  completesDay: boolean;
+  /** When it finishes the day: the day's own gate (the ₹300 limit on what's left unexplained), judged before anything is written. */
+  dayGate: SubmitGateDTO | null;
+}
+
+/** A partial submit worked out in full without writing anything, so the route can refuse it before the shared lists change. */
+export function planPartialSubmit(session: SessionDTO, moduleIds: readonly SubmissionModule[]): PartialSubmitPlan {
+  const plans: ModuleCommitPlan[] = [];
+  let justification = session.justification;
+  for (const module of moduleIds) {
+    const plan = planModuleCommit(justification, module);
+    plans.push(plan);
+    justification = removeCommittedFromState(justification, plan);
+  }
+  const submittedModules = [...(session.meta.submittedModules ?? []), ...moduleIds];
+  const completesDay = isEverySubmissionModuleLocked(submittedModules);
+  const dayGate = completesDay ? computeSubmitGate({ ...session, justification, meta: { ...session.meta, submittedModules } }) : null;
+  return { plans, justification, submittedModules, completesDay, dayGate };
 }
 
 /**
