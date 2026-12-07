@@ -197,7 +197,8 @@ function bohClearedRows(
       closedAt: null,
       closedBy: null,
       closedNote: `Reconciled by ${b.outlet}'s POS submission for ${date}: Bill on Hold Cleared`,
-      pr: { orderNo: b.orderNo ?? `Bill on Hold · ${b.rrn}`, date, amount: b.amount, paymentName: 'HDFC Static UPI', source: 'HDFC', rrn: b.rrn, employee: '', _businessDate: date, _sourceSessionId: b.sessionId },
+      // One transaction per entry, the way the counts add them (`bohUpi.length`): the RRN keeps two payments on one held bill apart.
+      pr: { orderNo: `${b.orderNo ?? 'Bill on Hold'} · ${b.rrn}`, date, amount: b.amount, paymentName: 'HDFC Static UPI', source: 'HDFC', rrn: b.rrn, employee: '', _businessDate: date, _sourceSessionId: b.sessionId },
       mpr: bank
         ? { rrn: bank.rrn, grossAmount: bank.mprAmount, txnDate: bank.txnDate ?? null, txnDateRaw: bank.mprTxnDate ?? null, settlementDate: bank.mprDate, _source: bank._source, _file: bank._file }
         : null,

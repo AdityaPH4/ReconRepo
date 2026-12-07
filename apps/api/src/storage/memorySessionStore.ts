@@ -113,7 +113,7 @@ export function createMemorySessionStore(): SessionStore {
       for (const s of day) {
         const snap = s.snapshot as { settlementLedger?: Array<{ acquirer?: string }>; upi?: { transactions?: Array<{ source?: string; orderNo?: string }> } } | null;
         for (const r of snap?.settlementLedger ?? []) byAcquirer[r.acquirer ?? ''] = (byAcquirer[r.acquirer ?? ''] ?? 0) + 1;
-        for (const t of snap?.upi?.transactions ?? []) if (t.source === 'HDFC') orders.add(`${s.meta.id}|${t.orderNo}`);
+        for (const t of snap?.upi?.transactions ?? []) if (t.source === 'HDFC' && t.orderNo) orders.add(`${s.meta.id}|${t.orderNo}`);
       }
       return { sessions: day.length, byAcquirer, staticUpiOrders: orders.size };
     },

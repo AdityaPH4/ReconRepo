@@ -8,7 +8,7 @@
  *   npx tsx apps/api/scripts/verifyCountersAgainstTiles.ts
  */
 
-import { bankFamily, clearedRowsFromResult, dayTotalsFromSnapshot, type CounterBank, type DayResultLike } from '@toit/mpr-core';
+import { clearedRowsFromResult, dayTiles, dayTotalsFromSnapshot, type CounterBank, type DayResultLike } from '@toit/mpr-core';
 import { config } from '../src/config.js';
 import { getMprSessionStore } from '../src/storage/index.js';
 import { getPool } from '../src/storage/postgres/pool.js';
@@ -32,29 +32,10 @@ const bad: Array<Record<string, unknown>> = [];
 for (const s of sessions) {
   const view = buildDaySession(s.bd, dayRowsFromRuns(runs, new Set([s.bd])), s.outlet);
 
-  // What the tiles count (the dashboard's own rule: a row is reconciled when its status is 'closed').
+  // What the tiles count — the dashboard's own function, so this check can't drift from the screen.
+  const counted = dayTiles(view.result);
   const tiles = blank();
-  for (const r of [...view.result.settled, ...view.result.amountMismatch, ...view.result.pending]) {
-    const c = tiles[bankFamily(r.acquirer)];
-    c.total++;
-    if (r.status === 'closed') c.cleared++;
-  }
-  for (const r of view.result.amexResults.filter((x) => x._match !== 'unexpected')) {
-    tiles.amex.total++;
-    if (r.status === 'closed') tiles.amex.cleared++;
-  }
-  const staticAll = new Set<string>();
-  const staticDone = new Set<string>();
-  for (const r of view.result.upiResults) {
-    for (const p of Array.isArray(r.pr) ? r.pr : [r.pr]) {
-      const t = p as { source?: string; orderNo?: string } | null;
-      if (t?.source !== 'HDFC' || !t.orderNo) continue;
-      staticAll.add(t.orderNo);
-      if (r.status === 'closed') staticDone.add(t.orderNo);
-    }
-  }
-  tiles.hdfc_static.total = staticAll.size;
-  tiles.hdfc_static.cleared = staticDone.size;
+  for (const b of BANKS) tiles[b] = { total: counted.banks[b].total, cleared: counted.banks[b].done };
 
   // What the counters would hold.
   const counters = blank();

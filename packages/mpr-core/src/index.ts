@@ -66,6 +66,16 @@ export {
   type DayResultLike,
   type DayTotals,
 } from './engine/dayCounters.js';
+export {
+  HDFC_TILE_BANKS,
+  TILE_BANKS,
+  dayTiles,
+  type DayTiles,
+  type DayTilesInput,
+  type OpenResolved,
+  type TileBank,
+  type TileCount,
+} from './engine/dayTiles.js';
 export { parseMprFile } from './parsers/mprFile.js';
 export { parseAmexCSV } from './parsers/amexCsv.js';
 

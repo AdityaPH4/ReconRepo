@@ -150,7 +150,7 @@ export function createPostgresSessionStore(pool: Pool): SessionStore {
         pool.query<{ n: number }>(
           `SELECT count(DISTINCT s.id || '|' || (t->>'orderNo'))::int AS n
            FROM recon.sessions s, jsonb_array_elements(coalesce(s.data->'snapshot'->'upi'->'transactions', '[]'::jsonb)) t
-           WHERE ${day} AND t->>'source' = 'HDFC'`,
+           WHERE ${day} AND t->>'source' = 'HDFC' AND coalesce(t->>'orderNo', '') <> ''`,
           [businessDate, outlet],
         ),
         pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM recon.sessions s WHERE ${day}`, [businessDate, outlet]),

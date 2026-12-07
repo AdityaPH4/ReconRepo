@@ -7,7 +7,7 @@
  */
 
 import type { MprRowClosureDTO, MprSessionDTO } from '@toit/contracts';
-import { bankFamily, normDate, type BankFamily } from '@toit/mpr-core';
+import { bankFamily, dayTiles, normDate, type BankFamily } from '@toit/mpr-core';
 import { useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { addMprRowComment, closeMprRow, mprExportCsvUrl } from '@/lib/mprApi';
@@ -143,58 +143,40 @@ export function MprWorkspace({
   // A pooled day-view scoped to one outlet — bank-side rows (duplicates, unexpected) carry no outlet, so the API leaves them out there.
   const outletScopedDay = session.meta.id.startsWith('gm-day:');
 
-  // Reconciled = settled by the bank or resolved by an admin (status 'closed') — the same rule the GM overview counts by; total = every ledger row.
+  // Every tile number comes from mpr-core's dayTiles() — the same function the GM summary and the counter checks use.
   const isDone = (r: MprRowClosureDTO) => r.status === 'closed';
-  const ledgerCount = Object.fromEntries(
-    (['kotak', 'pinelabs', 'hdfc_upi', 'hdfc_dynamic', 'hdfc_link'] as const).map((f) => [f, { done: 0, total: 0 }]),
-  ) as Record<LedgerFamily, Count>;
+  const counted = dayTiles(result);
+  const ledgerCount: Record<LedgerFamily, Count> = {
+    kotak: counted.banks.kotak,
+    pinelabs: counted.banks.pinelabs,
+    hdfc_upi: counted.banks.hdfc_upi,
+    hdfc_dynamic: counted.banks.hdfc_dynamic,
+    hdfc_link: counted.banks.hdfc_link,
+  };
   const openByFamily = Object.fromEntries(Object.keys(ledgerCount).map((f) => [f, []])) as unknown as Record<
     LedgerFamily,
     MprSessionDTO['result']['pending']
   >;
-  for (const r of [...result.settled, ...result.amountMismatch, ...result.pending]) {
-    const c = ledgerCount[bankFamily(r.acquirer) as LedgerFamily];
-    c.total++;
-    if (isDone(r)) c.done++;
-  }
   for (const r of result.pending) if (!isDone(r)) openByFamily[bankFamily(r.acquirer) as LedgerFamily].push(r);
-  // Static UPI is counted by POS transaction (distinct order numbers), the same unit as every other bank. A row with no POS transaction behind it is a manual entry a GM made (e.g. "Advance Received") — it stays in the Static UPI tab but never inflates the fraction.
-  const realOrders = (r: MprSessionDTO['result']['upiResults'][number]) =>
-    new Set(
-      (Array.isArray(r.pr) ? r.pr : [r.pr]).flatMap((p) => {
-        const t = p as { source?: string; orderNo?: string } | null;
-        return t?.source === 'HDFC' && t.orderNo ? [t.orderNo] : [];
-      }),
-    );
-  // Distinct across the whole day: an order that shows up in two rows (a split payment) is still one transaction.
-  const staticOrders = new Set<string>();
-  const staticDone = new Set<string>();
-  let manualUpiEntries = 0;
-  for (const r of result.upiResults) {
-    const orders = realOrders(r);
-    if (orders.size === 0) manualUpiEntries++;
-    for (const o of orders) {
-      staticOrders.add(o);
-      if (isDone(r)) staticDone.add(o);
-    }
-  }
-  const staticUpi: Count = { done: staticDone.size, total: staticOrders.size };
-  // Denominator excludes 'unexpected' (an AMEX bank credit with no ledger counterpart), so this stays "how many of the ledger's AMEX transactions are confirmed".
-  const amexLedger = result.amexResults.filter((r) => r._match !== 'unexpected');
-  const amex: Count = { done: amexLedger.filter(isDone).length, total: amexLedger.length };
+  const staticUpi: Count = counted.banks.hdfc_static;
+  const amex: Count = counted.banks.amex;
+  const manualUpiEntries = counted.manualUpiEntries;
   const hdfcCount: Record<HdfcSub, Count> = {
     hdfc_upi: ledgerCount.hdfc_upi,
     hdfc_dynamic: ledgerCount.hdfc_dynamic,
     hdfc_static: staticUpi,
     hdfc_link: ledgerCount.hdfc_link,
   };
-  const hdfc = addCounts(...Object.values(hdfcCount));
+  const hdfc = counted.hdfc;
+  // The Ambiguous tile and its badges go by what is still open; resolved rows stay listed below, marked resolved.
   const ambiguousCount: Record<AmbiguousSub, number> = {
-    duplicates: result.ambiguous.length,
-    mismatch: result.amountMismatch.length,
-    unexpected: result.unexpected.length,
+    duplicates: counted.ambiguous.duplicates.open,
+    mismatch: counted.ambiguous.mismatch.open,
+    unexpected: counted.ambiguous.unexpected.open,
   };
-  const ambiguousTotal = ambiguousCount.duplicates + ambiguousCount.mismatch + ambiguousCount.unexpected;
+  const ambiguousResolved =
+    counted.ambiguous.duplicates.resolved + counted.ambiguous.mismatch.resolved + counted.ambiguous.unexpected.resolved;
+  const ambiguousTotal = counted.ambiguousOpen;
 
   const bankTile = (id: TabId, label: string, c: Count) => ({
     id,
@@ -262,7 +244,7 @@ export function MprWorkspace({
       id: 'ambiguous' as TabId,
       label: 'Ambiguous',
       main: String(ambiguousTotal),
-      sub: `${ambiguousCount.duplicates} duplicate RRN · ${ambiguousCount.mismatch} mismatch · ${ambiguousCount.unexpected} unexpected`,
+      sub: `open: ${ambiguousCount.duplicates} duplicate RRN · ${ambiguousCount.mismatch} mismatch · ${ambiguousCount.unexpected} unexpected${ambiguousResolved ? ` · ${ambiguousResolved} resolved` : ''}`,
       stat: (ambiguousTotal ? 'err' : 'ok') as 'ok' | 'err',
     },
   ];
@@ -811,11 +793,13 @@ function AmexTab({
   sessionId: string;
   onResolved: (updated: MprSessionDTO) => void;
 }) {
-  const reconciled = rows.filter((r) => r._match === 'settled');
-  const mismatch = rows.filter((r) => r._match === 'mismatch');
-  const pending = rows.filter((r) => r._match === 'pending');
-  const unexpected = rows.filter((r) => r._match === 'unexpected');
-  const ambiguous = rows.filter((r) => r._match === 'ambiguous');
+  // Same rule as the AMEX tile (dayTiles): a closed row — settled by AMEX or resolved by an admin — is reconciled.
+  const reconciled = rows.filter((r) => r.status === 'closed');
+  const open = rows.filter((r) => r.status !== 'closed');
+  const mismatch = open.filter((r) => r._match === 'mismatch');
+  const pending = open.filter((r) => r._match === 'pending');
+  const unexpected = open.filter((r) => r._match === 'unexpected');
+  const ambiguous = open.filter((r) => r._match === 'ambiguous');
   const notReconciled = [...mismatch, ...pending, ...unexpected, ...ambiguous];
 
   const table = (group: typeof rows) => (
@@ -838,7 +822,8 @@ function AmexTab({
           <EmptyRow cols={9} message="None." />
         ) : (
           group.map((r, i) => {
-            const diff = r.mprRow ? (r.l1Amount ?? 0) - r.mprRow.amount : null;
+            // The server's own difference; none for an AMEX payout with no POS sale (it has nothing to differ from).
+            const diff = r._diff ?? null;
             const d = directionalFmt(diff);
             const status = AMEX_STATUS[r._match];
             return (
@@ -1026,7 +1011,7 @@ function UpiTab({
   return (
     <div className="panel">
       {settled.length > 0 && (
-        <PanelSection title={`✓ Settled — ${settled.length} transaction${settled.length > 1 ? 's' : ''}`}>
+        <PanelSection title={`✓ Settled — ${settled.length} row${settled.length > 1 ? 's' : ''}`}>
           <SettledLikeTable rows={settled} sessionId={sessionId} onResolved={onResolved} />
         </PanelSection>
       )}
@@ -1045,7 +1030,7 @@ function UpiTab({
       )}
 
       {mismatch.length > 0 && (
-        <PanelSection title={`⚠ Amount mismatch — ${mismatch.length} transaction${mismatch.length > 1 ? 's' : ''}`}>
+        <PanelSection title={`⚠ Amount mismatch — ${mismatch.length} row${mismatch.length > 1 ? 's' : ''}`}>
           <table className="data-table">
             <thead>
               <tr>
@@ -1083,7 +1068,7 @@ function UpiTab({
       )}
 
       {pending.length > 0 && (
-        <PanelSection title={`⏳ Pending — ${pending.length} Payment Report transaction${pending.length > 1 ? 's' : ''} not found in MPR`}>
+        <PanelSection title={`⏳ Pending — ${pending.length} row${pending.length > 1 ? 's' : ''} not found in MPR`}>
           <table className="data-table">
             <thead>
               <tr>

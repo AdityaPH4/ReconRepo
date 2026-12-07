@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { bankFamily, COUNTER_BANKS, normDate, rowsToCsv, buildExportRows } from '@toit/mpr-core';
+import { bankFamily, COUNTER_BANKS, dayTiles, normDate, rowsToCsv, buildExportRows } from '@toit/mpr-core';
 import type { CounterBank } from '@toit/mpr-core';
 import type {
   AddMprRowCommentRequest,
@@ -245,28 +245,12 @@ mprSessionsRouter.get('/gm-status', async (req, res, next) => {
       const data = await getMprSessionStore().listDayRows(dates, false);
       days = dates.map((date) => {
         const { result } = buildDaySession(date, data, outlet, bohUpi);
-        let reconciled = 0;
-        let unreconciled = 0;
+        // The same rule the day's tiles use (mpr-core dayTiles), so a summary row and the day it opens agree.
+        const tiles = dayTiles(result);
         const bankCounts = emptyBankCounts();
-        const BUCKET_BANK = {
-          settled: (r: { acquirer?: string }) => bankFamily(r.acquirer),
-          amountMismatch: (r: { acquirer?: string }) => bankFamily(r.acquirer),
-          pending: (r: { acquirer?: string }) => bankFamily(r.acquirer),
-          amexResults: () => 'amex' as const,
-          upiResults: () => 'hdfc_static' as const,
-        };
-        for (const bucket of ['settled', 'amountMismatch', 'pending', 'amexResults', 'upiResults'] as const) {
-          for (const row of result[bucket]) {
-            const fam = BUCKET_BANK[bucket](row as never);
-            bankCounts[fam].total++;
-            if (row.status === 'open') {
-              unreconciled++;
-            } else {
-              reconciled++;
-              bankCounts[fam].cleared++;
-            }
-          }
-        }
+        for (const b of COUNTER_BANKS) bankCounts[b] = { total: tiles.banks[b].total, cleared: tiles.banks[b].done };
+        const reconciled = COUNTER_BANKS.reduce((n, b) => n + tiles.banks[b].done, 0);
+        const unreconciled = COUNTER_BANKS.reduce((n, b) => n + tiles.banks[b].total - tiles.banks[b].done, 0);
         return { date, reconciled, unreconciled, banks: consolidateBanks(bankCounts) };
       });
     }
