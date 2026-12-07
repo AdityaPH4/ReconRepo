@@ -88,6 +88,8 @@ export interface SessionStore {
   submittedDays(since: string): Promise<Set<string>>;
   /** Payment RRNs GMs recorded when clearing a Bill on Hold, across submitted sessions: MPR counts those bank payments as accounted for, never Unexpected. */
   bohClearedRrns(): Promise<Set<string>>;
+  /** "Bill on Hold Cleared" payments recorded against an HDFC UPI statement row on these business dates: that submission reconciles them, so MPR lists them as settled Static UPI. */
+  bohClearedUpi(dates: string[], outlet: string | null): Promise<BohClearedUpi[]>;
   /**
    * What the saved POS-recon JSON of one business day holds, counted in the
    * database without loading the snapshots: settlement-ledger rows per
@@ -96,6 +98,16 @@ export interface SessionStore {
    * `outlet` null pools every outlet.
    */
   snapshotCountsForDay(businessDate: string, outlet: string | null): Promise<SnapshotDayCounts>;
+}
+
+export interface BohClearedUpi {
+  sessionId: string;
+  outlet: string;
+  businessDate: string;
+  rrn: string;
+  amount: number;
+  /** The held bill's order number, when the submission still carries its clearance record. */
+  orderNo: string | null;
 }
 
 export interface SnapshotDayCounts {

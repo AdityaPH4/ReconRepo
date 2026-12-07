@@ -79,6 +79,23 @@ export function createMemorySessionStore(): SessionStore {
       );
     },
 
+    async bohClearedUpi(dates, outlet) {
+      return [...sessions.values()]
+        .filter((s) => s.meta.status === 'submitted' && dates.includes(s.meta.businessDate ?? '') && (!outlet || s.meta.outlet === outlet))
+        .flatMap((s) =>
+          (s.justification?.entries ?? [])
+            .filter((e) => e.remark === 'Bill on Hold Cleared' && e.source === 'upi_hdfc' && /^\d{12}$/.test(e.rrn ?? ''))
+            .map((e) => ({
+              sessionId: s.meta.id,
+              outlet: s.meta.outlet,
+              businessDate: s.meta.businessDate!,
+              rrn: e.rrn!,
+              amount: e.amount,
+              orderNo: s.justification?.draftBohClearances?.find((c) => c.id === e.bohClearanceId)?.orderNo ?? null,
+            })),
+        );
+    },
+
     async submittedDays(since) {
       return new Set(
         [...sessions.values()]

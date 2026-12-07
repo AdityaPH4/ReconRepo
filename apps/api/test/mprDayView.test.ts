@@ -63,3 +63,33 @@ describe('buildDaySession() — AMEX rows', () => {
     assert.deepEqual(buildDaySession('2026-10-16', data, null).result.amexResults.map((r) => r.mprRow?.txnAt), ['2026-10-16 19:47:33']);
   });
 });
+
+describe('buildDaySession() — Bill on Hold cleared against an HDFC UPI statement row', () => {
+  const boh = { sessionId: 'pos-16', outlet: 'PUNT', businessDate: '2026-11-16', rrn: '132927038722', amount: 2050, orderNo: null };
+  const unexpected = { rrn: '132927038722', mprAmount: 2050, mprDate: '2026-11-16', mprTxnDate: '16-NOV-2026 12:13:10', _source: 'HDFC_UPI', _file: 'Merchant_Payout_Report_HNB402.xlsx' };
+  const data = (bankRows: unknown[]) =>
+    ({ runs: [{ id: 'r', meta: meta('r') }], rows: [], bankRows, settledKeys: new Set(['132927038722']) }) as unknown as MprDayRows;
+
+  it('shows it as a settled, closed Static UPI row (counted as a real order), with the bank row when MPR kept one', () => {
+    const { result } = buildDaySession('2026-11-16', data([{ runId: 'r', bucket: 'unexpected', row: unexpected }]), null, [boh]);
+    assert.equal(result.unexpected.length, 0);
+    assert.equal(result.upiResults.length, 1);
+    const row = result.upiResults[0]!;
+    assert.deepEqual([row._match, row.status, row._matchBy], ['settled', 'closed', 'Bill on Hold Cleared']);
+    assert.deepEqual([row.mpr?.grossAmount, row.mpr?.settlementDate, row.mpr?._file], [2050, '2026-11-16', 'Merchant_Payout_Report_HNB402.xlsx']);
+    const pr = row.pr as { source: string; orderNo: string; amount: number; rrn: string };
+    assert.deepEqual([pr.source, pr.amount, pr.rrn], ['HDFC', 2050, '132927038722']);
+    assert.ok(pr.orderNo);
+  });
+
+  it('still shows it in the outlet view, where bank rows are not loaded', () => {
+    const { result } = buildDaySession('2026-11-16', data([]), 'PUNT', [boh]);
+    assert.equal(result.upiResults.length, 1);
+    assert.equal(result.upiResults[0]!.mpr, null);
+  });
+
+  it('leaves other days and other outlets alone', () => {
+    assert.equal(buildDaySession('2026-11-17', data([]), null, [boh]).result.upiResults.length, 0);
+    assert.equal(buildDaySession('2026-11-16', data([]), 'BLRT', [boh]).result.upiResults.length, 0);
+  });
+});

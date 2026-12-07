@@ -6,7 +6,7 @@
 
 import type { MprRowClosureDTO, MprSessionDTO } from '@toit/contracts';
 import { isAmexBankRowSettled, normDate } from '@toit/mpr-core';
-import type { MprDayRows } from '../storage/types.js';
+import type { BohClearedUpi, MprDayRows } from '../storage/types.js';
 
 type Candidate<T> = { row: T; tag: string; rank: number; run: number };
 
@@ -72,7 +72,7 @@ const amexBase = (r: MprSessionDTO['result']['amexResults'][number]) => [r.outle
  * all-outlets view, and dropped once their RRN has settled in any run.
  * Shaped as an ordinary `MprSessionDTO` so `MprWorkspace` renders it as-is.
  */
-export function buildDaySession(date: string, data: MprDayRows, outlet: string | null): MprSessionDTO {
+export function buildDaySession(date: string, data: MprDayRows, outlet: string | null, bohUpi: readonly BohClearedUpi[] = []): MprSessionDTO {
   const outlets = new Set<string>();
   const inScope = (rowOutletCode: string | null | undefined) => {
     if (outlet) return rowOutletCode === outlet;
@@ -149,7 +149,10 @@ export function buildDaySession(date: string, data: MprDayRows, outlet: string |
       // Drop copies that have since settled before collapsing by date|card|amount — otherwise a settled twin's copy can stand in for an unmatched one from another run.
       ...onePerRow(amexUnexpected.filter((c) => !(c.row.mprRow && isAmexBankRowSettled(data.settledKeys, c.row.date, c.row.cardLast4, c.row.mprRow.amount, c.row.mprRow.txnAt))), amexKey).map((c) => c.row),
     ],
-    upiResults: onePerRow(upi, (r) => `${upiOutlet(r, outletBySourceSession)}|${upiKey(r)}`).map((c) => c.row),
+    upiResults: [
+      ...onePerRow(upi, (r) => `${upiOutlet(r, outletBySourceSession)}|${upiKey(r)}`).map((c) => c.row),
+      ...bohClearedRows(date, bohUpi.filter((b) => b.businessDate === date && inScope(b.outlet)), unexpected),
+    ],
   };
 
   // This date's own snapshot(s), and the bank files of the runs that covered it — each listed once (a retried session is re-listed by every run that re-checked it).
@@ -174,6 +177,38 @@ export function buildDaySession(date: string, data: MprDayRows, outlet: string |
     },
     result,
   };
+}
+
+/**
+ * A payment a GM recorded as "Bill on Hold Cleared" against an HDFC UPI statement row is reconciled by that submission: MPR
+ * never matches it to a POS sale (the sale was the held bill), so instead of vanishing it is listed as a settled Static UPI
+ * row. The bank row is attached when a stored run still holds it — the ingest drops such rows on arrival now, so usually not.
+ */
+function bohClearedRows(
+  date: string,
+  boh: readonly BohClearedUpi[],
+  unexpected: readonly Candidate<MprSessionDTO['result']['unexpected'][number]>[],
+): MprSessionDTO['result']['upiResults'] {
+  return boh.map((b) => {
+    const bank = unexpected.find((c) => c.row.rrn === b.rrn)?.row;
+    return {
+      id: `boh-cleared:${b.sessionId}:${b.rrn}`,
+      status: 'closed',
+      closedAt: null,
+      closedBy: null,
+      closedNote: `Reconciled by ${b.outlet}'s POS submission for ${date}: Bill on Hold Cleared`,
+      pr: { orderNo: b.orderNo ?? `Bill on Hold · ${b.rrn}`, date, amount: b.amount, paymentName: 'HDFC Static UPI', source: 'HDFC', rrn: b.rrn, employee: '', _businessDate: date, _sourceSessionId: b.sessionId },
+      mpr: bank
+        ? { rrn: bank.rrn, grossAmount: bank.mprAmount, txnDate: bank.txnDate ?? null, txnDateRaw: bank.mprTxnDate ?? null, settlementDate: bank.mprDate, _source: bank._source, _file: bank._file }
+        : null,
+      _match: 'settled',
+      _diff: bank ? bank.mprAmount - b.amount : null,
+      _matchBy: 'Bill on Hold Cleared',
+      _gmNote: 'Bill on Hold Cleared at POS',
+      _businessDate: date,
+      _sourceSessionId: b.sessionId,
+    } as MprSessionDTO['result']['upiResults'][number];
+  });
 }
 
 /** The same data `MprSessionStore.listDayRows` returns, built from runs already in memory — for the counter rebuild, which loads every run once rather than querying per day. */

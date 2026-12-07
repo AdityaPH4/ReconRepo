@@ -211,7 +211,7 @@ export interface AmexResult {
 }
 
 export type UpiMatchStatus = 'settled' | 'mismatch' | 'pending' | 'partial';
-export type UpiMatchBy = 'RRN' | 'Amount + Date' | 'rrn' | 'amount' | null;
+export type UpiMatchBy = 'RRN' | 'Amount + Date' | 'rrn' | 'amount' | 'Bill on Hold Cleared' | null;
 
 export interface UpiResult {
   pr: TaggedUpiTransaction[] | TaggedUpiTransaction | { amount: number; orderNo: string; date: string; outlet: string; rrn: string };

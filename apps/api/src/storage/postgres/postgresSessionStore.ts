@@ -9,7 +9,7 @@ import type { SessionDTO, SessionListItemDTO } from '@toit/contracts';
 import { ROUTINE_REMARKS } from '@toit/recon-core';
 import type { Pool } from 'pg';
 import { config } from '../../config.js';
-import type { SessionQuery, SessionStore } from '../types.js';
+import type { BohClearedUpi, SessionQuery, SessionStore } from '../types.js';
 
 function toListItem(s: SessionDTO): SessionListItemDTO {
   return {
@@ -110,6 +110,22 @@ export function createPostgresSessionStore(pool: Pool): SessionStore {
          WHERE s.status = 'submitted' AND e->>'remark' = 'Bill on Hold Cleared' AND e->>'rrn' ~ '^[0-9]{12}$'`,
       );
       return new Set(rows.map((r) => r.rrn));
+    },
+
+    async bohClearedUpi(dates, outlet) {
+      const { rows } = await pool.query<BohClearedUpi>(
+        `SELECT s.id AS "sessionId", s.data->'meta'->>'outlet' AS outlet, s.data->'meta'->>'businessDate' AS "businessDate",
+                e->>'rrn' AS rrn, (e->>'amount')::float8 AS amount, cl.c->>'orderNo' AS "orderNo"
+         FROM recon.sessions s
+         CROSS JOIN LATERAL jsonb_array_elements(s.data->'justification'->'entries') e
+         LEFT JOIN LATERAL (
+           SELECT c FROM jsonb_array_elements(s.data->'justification'->'draftBohClearances') c WHERE c->>'id' = e->>'bohClearanceId' LIMIT 1
+         ) cl ON true
+         WHERE s.status = 'submitted' AND s.data->'meta'->>'businessDate' = ANY($1) AND ($2::text IS NULL OR s.data->'meta'->>'outlet' = $2)
+           AND e->>'remark' = 'Bill on Hold Cleared' AND e->>'source' = 'upi_hdfc' AND e->>'rrn' ~ '^[0-9]{12}$'`,
+        [dates, outlet],
+      );
+      return rows;
     },
 
     async submittedDays(since) {
