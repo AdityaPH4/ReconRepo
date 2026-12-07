@@ -859,7 +859,8 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
   const entryByKey = (source: string) => {
     const map = new Map<string, (typeof session.justification.entries)[number]>();
     for (const e of session.justification.entries) {
-      if (e.source === source && e.targetKey !== null) map.set(e.targetKey, e);
+      // The automatic Unused Cover Charge rides with its Advance Applied on the same row — the row is listed under the latter.
+      if (e.source === source && e.targetKey !== null && !e.unusedCoverForEntryId) map.set(e.targetKey, e);
     }
     return map;
   };

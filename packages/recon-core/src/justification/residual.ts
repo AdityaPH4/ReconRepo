@@ -98,6 +98,8 @@ export function collectExplained(
         diff = e.direction === 'excess' ? e.amount : -e.amount;
         label = SQUARE_OFF_RESIDUAL_LABEL[e.source];
       } else {
+        // A row's diff is explained once: the automatic Unused Cover Charge rides with its Advance Applied on the same row.
+        if (e.unusedCoverForEntryId) continue;
         const item = e.targetKey === null ? undefined : byKeyBySource[e.source].get(e.targetKey);
         if (!item || !item.appearsInExplanation) continue;
         diff = item.diff;

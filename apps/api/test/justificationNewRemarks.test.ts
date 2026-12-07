@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { emptyJustificationState } from '@toit/recon-core';
+import { collectExplained, emptyJustificationState, explainedTotals } from '@toit/recon-core';
 import { addEntry, applyAdvance, recordAdvance, removeEntry } from '../src/services/justificationService.ts';
 
 const angel = (amount: number, angelTreeCards: number | null, direction: 'excess' | 'shortage' = 'excess') =>
@@ -104,5 +104,21 @@ describe('Advance Applied: a cover charge only partly used', () => {
     assert.deepEqual(shape(apply([adv('ev', 500, false), adv('cc', 1000, true)], 'pos-1', 1200)), [['Advance Applied', 'shortage', 1500], ['Unused Cover Charge', 'excess', 300]]);
     // ...but ₹1,500 against ₹400 would leave ₹1,100 over, more than the ₹1,000 cover charge.
     assert.throws(() => apply([adv('ev', 500, false), adv('cc', 1000, true)], 'pos-1', 400), /cover charge/);
+  });
+});
+
+describe('A partly used cover charge on a row is explained once, not twice (regression: 7 Dec deploy)', () => {
+  // A ₹900 Only-in-POS row paid from a ₹1,000 cover charge gets two entries on that row: Advance Applied (₹1,000) and the
+  // automatic Unused Cover Charge (₹100). Each row-level entry used to count the row's whole ₹900, so the day's explained
+  // shortage came to ₹1,800 and Submit blocked a day that balances.
+  const cover = { id: 'cc', outlet: 'PUNT' as const, custName: 'Table 4', phone: null, eventDate: '2026-11-21', notes: null, originalAmount: 1000, recordedDate: '2026-11-20', recordedBySessionId: 's0', status: 'open' as const, closedAt: null, closedBy: null, closedReason: null, isCoverCharge: true };
+  const row = { globalId: 'POS-1', targetKey: 'pos-1', diff: -900, label: 'Only in POS', orderNo: '11061302', rrn: '', appearsInExplanation: true, countsTowardGate: true };
+
+  it('counts the row once in the explained totals the Submit check uses', () => {
+    const state = applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey: 'pos-1', advanceIds: ['cc'], shortageAmount: 900 }, { sessionId: 's2', allItems: [row], advances: [cover], applications: [] });
+    assert.equal(state.entries.length, 2);
+    const explained = collectExplained(state.entries, [row], [], [], {});
+    assert.deepEqual(explainedTotals(explained), { excessTotal: 0, shortTotal: 900 });
+    assert.deepEqual(explained.map((x) => x.remark), ['Advance Applied']);
   });
 });
