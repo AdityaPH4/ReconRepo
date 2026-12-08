@@ -90,11 +90,11 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
     const hdfc_link = firstFile(files, 'hdfc_link');
     const digitory = firstFile(files, 'digitory');
 
-    // Mirrors the legacy guard: the Payment Report and the ZIP are both
-    // mandatory; the summary and HDFC statement(s) are optional.
+    // The Payment Report, the ZIP and the Sale Summary are mandatory; the HDFC and Digitory statements are optional.
     const missing: string[] = [];
     if (!pr) missing.push('Payment Report (pr)');
     if (!zip) missing.push('All Transactions ZIP (zip)');
+    if (!sum) missing.push('Sale Summary (sum)');
     if (missing.length) {
       throw new BadRequestError(`Missing required file(s): ${missing.join(', ')}`);
     }

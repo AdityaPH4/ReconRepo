@@ -54,7 +54,7 @@ async function run(opts: { digitory?: boolean; summaryLines?: string[] }) {
   return runReconciliation({
     pr: file(PR, 'Payment Report.csv'),
     zip: { buffer: await emptyZip(), originalName: 'AllTransactions.zip' },
-    ...(opts.summaryLines ? { sum: file(SUMMARY(opts.summaryLines), 'Sale Summary.csv') } : {}),
+    sum: file(SUMMARY(opts.summaryLines ?? []), 'Sale Summary.csv'), // required since 8 Dec
     ...(opts.digitory ? { digitory: file(DIGITORY, 'Digitory Report.csv') } : {}),
     gmOutlet: 'BAGT',
   });

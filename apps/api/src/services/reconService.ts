@@ -212,20 +212,20 @@ export async function runReconciliation(files: RunInputFiles): Promise<RunOutcom
     }
   }
 
-  // 5. Optional inputs.
-  const summaryText = files.sum?.buffer.toString('utf8');
-  let summaryData: SummaryData | null = null;
-  if (summaryText) {
-    summaryData = parsePaymentSummary(summaryText);
-    if (!summaryData) {
-      summaryData = parseSaleSummaryDrawerSection(summaryText);
-    }
+  // 5. The Sale Summary — required: without its drawer figures every drawer-compared method (Cash, Bank Transfer,
+  // Bills on Hold, …) reads as wholly unexplained (BLRT 5 Dec showed ₹89,593 instead of −₹128).
+  if (!files.sum) {
+    throw new BadRequestError("Missing required file: Sale Summary. Export the day's Sale Summary from POS and upload it with the other files.");
   }
-  if (files.sum && !summaryData) {
-    warnings.push(
-      'The Sales Summary file could not be read as either a Drawer Summary Report or a Sale Summary report — drawer comparisons are unavailable.',
+  const summaryText = files.sum.buffer.toString('utf8');
+  const summaryData: SummaryData | null = parsePaymentSummary(summaryText) ?? parseSaleSummaryDrawerSection(summaryText);
+  if (!summaryData) {
+    throw new BadRequestError(
+      'The Sale Summary could not be read — it is neither a Drawer Summary Report nor a Sale Summary with a DRAWER SUMMARY section. Check it is the right file and upload it again.',
     );
   }
+
+  // 6. Optional inputs.
   const taxes = summaryText ? buildTaxesSummary(summaryText) : null;
 
   let hdfcStmtRows: HdfcStatementRow[] | null = null;

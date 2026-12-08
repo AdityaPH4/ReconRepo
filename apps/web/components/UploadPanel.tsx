@@ -6,8 +6,8 @@
  * role-detection behaviour of lines 556–654.
  *
  * The workflow is unchanged: drop or browse for files, they are auto-assigned to
- * roles by filename, the run button unlocks once the Payment Report and the ZIP
- * are both present, and the HDFC statement stays a separate optional slot.
+ * roles by filename, the run button unlocks once the Payment Report, the ZIP and
+ * the Sale Summary are all present, and the HDFC statement stays a separate optional slot.
  */
 
 import type { UploadRole } from '@toit/contracts';
@@ -83,16 +83,14 @@ export function UploadPanel({
     else if (mainInput.current) mainInput.current.value = '';
   }
 
-  const ready = Boolean(files.pr && files.zip);
+  // The Sale Summary is required: without its drawer figures every drawer-compared method reads as wholly unexplained.
+  const ready = Boolean(files.pr && files.zip && files.sum);
   const missing: string[] = [];
   if (!files.pr) missing.push('Payment Report');
   if (!files.zip) missing.push('All Transactions ZIP');
+  if (!files.sum) missing.push('Sale Summary');
 
-  const hint = ready
-    ? files.sum
-      ? 'All files ready.'
-      : 'Sales Summary optional — proceed without it.'
-    : 'Still needed: ' + missing.join(', ');
+  const hint = ready ? 'All files ready.' : 'Still needed: ' + missing.join(', ');
 
   const requiredPills = (['pr', 'zip', 'sum', 'hdfc_link'] as const).filter((r) => files[r]);
 
@@ -153,8 +151,8 @@ export function UploadPanel({
           <div className="dropzone-sub mt-2">
             <span className="faux-btn">📁 Browse files</span>
             <span className="ml-2">
-              Payment Report (CSV) · All Transactions (ZIP) · Sales Summary (CSV) · HDFC Payment Link Report
-              (optional — reconciled transaction-by-transaction against the Payment Report when uploaded)
+              Required: Payment Report (CSV) · All Transactions (ZIP) · Sale Summary (CSV). Optional: HDFC Payment Link
+              Report — reconciled transaction-by-transaction against the Payment Report when uploaded.
             </span>
           </div>
         </div>
