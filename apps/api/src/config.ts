@@ -164,11 +164,11 @@ export const config = {
     startDate: str('MPR_START_DATE', '2026-10-01'),
     /**
      * HDFC's own "card" payout report (`payoutreport@hdfcbank.bank.in`) is one
-     * password-protected PDF per merchant ID, the password being that
-     * merchant's own HDFC merchant ID. JSON map `{"<merchantId>": "<password>"}`
-     * for any merchant whose password differs; a merchant ID missing here is
-     * opened with its own ID (a wrong one is reported, never guessed further).
-     * See `hdfcCardPdf.ts`.
+     * password-protected PDF per merchant ID, each merchant with its own
+     * password. JSON `{"<merchantId>": "<password>", "*": ["<pw>", …]}`: a
+     * merchant's own entry is tried first, then every password in "*", then the
+     * merchant ID itself; none opening it is reported, never guessed further.
+     * Passwords live only here (SSM / env), never in the repo. See `hdfcCardPdf.ts`.
      */
     hdfcCardPdfPasswordsParam: str('HDFC_CARD_PDF_PASSWORDS_PARAM', ''),
     /** Local-dev-only escape hatch, same pattern as `imapAppPasswordLocal`. Takes precedence over the SSM param when both are set. */

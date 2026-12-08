@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { HdfcCardPasswordError, parseHdfcCardText, toHdfcCardCsv } from '../src/services/hdfcCardPdf.ts';
+import { convertHdfcCardPdfTryingPasswords, HdfcCardPasswordError, hdfcCardPasswordCandidates, parseHdfcCardText, toHdfcCardCsv } from '../src/services/hdfcCardPdf.ts';
 
 const SAMPLE = [
   'Merchant : 1 Of 1                                   Page : 1',
@@ -92,5 +92,40 @@ describe('toHdfcCardCsv()', () => {
 describe('HdfcCardPasswordError', () => {
   it('is a distinct, catchable error class', () => {
     assert.ok(new HdfcCardPasswordError('wrong password') instanceof Error);
+  });
+});
+
+// 8 Dec 2026: each HDFC merchant has its own PDF password, so every configured one is tried until one opens the file.
+describe('HDFC card PDF passwords: trial and error', () => {
+  it('tries the merchant\'s own entry, then the shared "*" list, then its merchant ID, without repeats', () => {
+    const pw = { '43156170': 'OWN1', '*': ['A1', 'OWN1', 'B2'] };
+    assert.deepEqual(hdfcCardPasswordCandidates(pw, '43156170'), ['OWN1', 'A1', 'B2', '43156170']);
+    assert.deepEqual(hdfcCardPasswordCandidates(pw, '73879'), ['A1', 'OWN1', 'B2', '73879']);
+    assert.deepEqual(hdfcCardPasswordCandidates({}, '73879'), ['73879']);
+    assert.deepEqual(hdfcCardPasswordCandidates({ '73879': ['X', 'Y'] }, '73879'), ['X', 'Y', '73879']);
+  });
+
+  it('converts with the first password that opens the PDF', async () => {
+    const tried: string[] = [];
+    const convert = async (_b: Buffer, pw: string) => {
+      tried.push(pw);
+      if (pw !== 'B2') throw new HdfcCardPasswordError('wrong');
+      return Buffer.from('csv');
+    };
+    const out = await convertHdfcCardPdfTryingPasswords(Buffer.from(''), ['A1', 'B2', 'C3'], 'f.pdf', convert);
+    assert.equal(out.toString(), 'csv');
+    assert.deepEqual(tried, ['A1', 'B2']);
+  });
+
+  it('reports a password failure only when none of them opens it', async () => {
+    const convert = async () => { throw new HdfcCardPasswordError('wrong'); };
+    await assert.rejects(convertHdfcCardPdfTryingPasswords(Buffer.from(''), ['A1', 'B2'], 'f.pdf', convert), (e) => e instanceof HdfcCardPasswordError && /none of 2/.test(e.message));
+  });
+
+  it('stops at once on a layout error instead of trying more passwords', async () => {
+    const tried: string[] = [];
+    const convert = async (_b: Buffer, pw: string) => { tried.push(pw); throw new Error('layout'); };
+    await assert.rejects(convertHdfcCardPdfTryingPasswords(Buffer.from(''), ['A1', 'B2'], 'f.pdf', convert), /layout/);
+    assert.deepEqual(tried, ['A1']);
   });
 });

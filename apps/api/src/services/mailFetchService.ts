@@ -43,7 +43,7 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import { config } from '../config.js';
 import { createRawS3Client } from '../storage/s3ObjectStore.js';
-import { convertHdfcCardPdf, HdfcCardPasswordError } from './hdfcCardPdf.js';
+import { convertHdfcCardPdfTryingPasswords, HdfcCardPasswordError, hdfcCardPasswordCandidates, type HdfcCardPasswords } from './hdfcCardPdf.js';
 import { istToday, ledgerReport, MAIL_SOURCES, missingDaily, pruneLedger, recordFile, sendersToSearch, windowStart, type Ledger } from './mailFetchLedger.js';
 
 const ATTACHMENT_EXT = /\.(csv|xlsx|xls)$/i;
@@ -95,8 +95,8 @@ async function resolveImapPassword(): Promise<string> {
   return res.Parameter.Value;
 }
 
-/** `{merchantId: password}` for the HDFC-card PDF source — `{}` when none is configured (that bank's mail is then left exactly as it is today: moved, nothing extracted). */
-async function resolveHdfcCardPasswords(): Promise<Record<string, string>> {
+/** HDFC_CARD_PDF_PASSWORDS — `{"<merchantId>": "<password>", "*": ["<tried on every merchant>", …]}`; `{}` when none is configured. */
+async function resolveHdfcCardPasswords(): Promise<HdfcCardPasswords> {
   const raw = config.mprMailbox.hdfcCardPdfPasswordsLocal
     ? config.mprMailbox.hdfcCardPdfPasswordsLocal
     : config.mprMailbox.hdfcCardPdfPasswordsParam
@@ -108,7 +108,7 @@ async function resolveHdfcCardPasswords(): Promise<Record<string, string>> {
       : '';
   if (!raw) return {};
   try {
-    return JSON.parse(raw) as Record<string, string>;
+    return JSON.parse(raw) as HdfcCardPasswords;
   } catch (err) {
     console.warn(`[mail-fetch] HDFC_CARD_PDF_PASSWORDS is not valid JSON, ignoring: ${(err as Error).message}`);
     return {};
@@ -312,7 +312,9 @@ export async function runMailFetch(backfill?: MailBackfillOptions): Promise<Mail
         const attachments = parsed.attachments.filter((a) => ATTACHMENT_EXT.test(a.filename ?? ''));
         const links = pinelabsMprLinks(`${parsed.html || ''} ${parsed.text ?? ''}`);
         const isHdfcCard = isAllowedSender(fromAddress, [HDFC_CARD_SENDER]);
-        const hdfcCardPdfs = isHdfcCard ? parsed.attachments.filter((a) => /\.pdf$/i.test(a.filename ?? '')) : [];
+        // HDFC's monthly GST invoices come from the same sender but hold no sales — never opened.
+        const isGstInvoice = /GST invoice/i.test(parsed.subject ?? '');
+        const hdfcCardPdfs = isHdfcCard && !isGstInvoice ? parsed.attachments.filter((a) => /\.pdf$/i.test(a.filename ?? '')) : [];
 
         if (backfill?.dryRun) {
           preview.push({
@@ -334,9 +336,10 @@ export async function runMailFetch(backfill?: MailBackfillOptions): Promise<Mail
           continue;
         }
 
-        // HDFC card: one password-protected PDF per merchant ID, named `<merchantId>-ddmmyyyy[...].pdf`. Its password is
-        // that merchant ID itself, so a merchant with no password configured is opened with its own ID; a configured one
-        // (HDFC_CARD_PDF_PASSWORDS) still wins. A wrong one is reported in `hdfcCardBadPasswords`. See `hdfcCardPdf.ts`.
+        // HDFC card: one password-protected PDF per merchant ID, named `<merchantId>-ddmmyyyy[...].pdf`. Each merchant has
+        // its own password, so every candidate is tried in turn (`hdfcCardPasswordCandidates`): the merchant's own entry in
+        // HDFC_CARD_PDF_PASSWORDS, the shared "*" list, then its merchant ID. None opening it is reported in
+        // `hdfcCardBadPasswords`. See `hdfcCardPdf.ts`.
         for (const pdf of hdfcCardPdfs) {
           const name = pdf.filename ?? '';
           const m = /^(\w+)-(\d\d)(\d\d)(\d{4})/.exec(name);
@@ -346,14 +349,14 @@ export async function runMailFetch(backfill?: MailBackfillOptions): Promise<Mail
             console.warn(`[mail-fetch] HDFC card attachment "${name}" doesn't match the expected filename shape, skipping.`);
             continue;
           }
-          const pw = hdfcCardPasswords[merchantId] ?? merchantId;
+          const candidates = hdfcCardPasswordCandidates(hdfcCardPasswords, merchantId);
           try {
-            const csv = await convertHdfcCardPdf(pdf.content, pw, name);
+            const csv = await convertHdfcCardPdfTryingPasswords(pdf.content, candidates, name);
             files.push({ name: `hdfccard_${merchantId}_${reportDate}.csv`, body: csv, type: 'text/csv' });
           } catch (err) {
             if (err instanceof HdfcCardPasswordError) {
               hdfcCardBadPasswords.push(`${merchantId} ${name}`);
-              console.warn(`[mail-fetch] HDFC card merchant ${merchantId}: configured password rejected for "${name}" — check HDFC_CARD_PDF_PASSWORDS.`);
+              console.warn(`[mail-fetch] HDFC card merchant ${merchantId}: none of ${candidates.length} password(s) opened "${name}" — check HDFC_CARD_PDF_PASSWORDS.`);
             } else {
               console.warn(`[mail-fetch] HDFC card "${name}" could not be parsed, skipping: ${(err as Error).message}`);
             }

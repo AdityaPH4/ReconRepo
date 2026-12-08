@@ -176,3 +176,29 @@ export async function convertHdfcCardPdf(pdfBytes: Buffer, password: string, fil
   if (skipped.length) console.warn(`[mail-fetch] ${filename}: ${skipped.length} card record line(s) of an unknown kind skipped, e.g. "${skipped[0]}"`);
   return Buffer.from(toHdfcCardCsv(rows), 'utf8');
 }
+
+/** HDFC_CARD_PDF_PASSWORDS: a merchant's own password (or list), and under `"*"` the shared list tried on every merchant. */
+export type HdfcCardPasswords = Record<string, string | string[]>;
+
+/** The passwords to try on one merchant's PDF, in order: its own entry, then the shared `"*"` list, then its merchant ID. */
+export function hdfcCardPasswordCandidates(passwords: HdfcCardPasswords, merchantId: string): string[] {
+  const list = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+  return [...new Set([...list(passwords[merchantId]), ...list(passwords['*']), merchantId])].filter(Boolean);
+}
+
+/** Tries each password in turn and converts with the first that opens the PDF. `HdfcCardPasswordError` only when none does; any other error stops at once. */
+export async function convertHdfcCardPdfTryingPasswords(
+  pdfBytes: Buffer,
+  passwords: readonly string[],
+  filename: string,
+  convert: typeof convertHdfcCardPdf = convertHdfcCardPdf,
+): Promise<Buffer> {
+  for (const password of passwords) {
+    try {
+      return await convert(pdfBytes, password, filename);
+    } catch (err) {
+      if (!(err instanceof HdfcCardPasswordError)) throw err;
+    }
+  }
+  throw new HdfcCardPasswordError(`none of ${passwords.length} password(s) opened "${filename}"`);
+}
