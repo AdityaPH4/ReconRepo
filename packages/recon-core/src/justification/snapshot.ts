@@ -191,7 +191,6 @@ export interface Snapshot {
       balance: number;
       recordedDate: string;
       isCoverCharge?: boolean;
-      voucherCode?: string | null;
     }>;
     /** This session's own newly-recorded applications only. */
     applications: Array<{
@@ -202,7 +201,6 @@ export interface Snapshot {
       appliedDate: string;
       /** The applied advance's kind (see `advanceKind`); absent on snapshots stored before 8 Dec 2026, which never recorded it. */
       isCoverCharge?: boolean;
-      voucherCode?: string | null;
     }>;
   };
   justifications: JustificationState['entries'];
@@ -577,7 +575,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
             appliedAmount: a.originalAmount - balance,
             balance,
             recordedDate: a.recordedDate,
-            ...(a.isCoverCharge ? { isCoverCharge: true, voucherCode: a.voucherCode ?? null } : {}),
+            ...(a.isCoverCharge ? { isCoverCharge: true } : {}),
           };
         }),
       applications: sessionApplications.map((ap) => {
@@ -592,7 +590,6 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
           targetKey: ap.targetKey,
           appliedDate: ap.appliedDate,
           isCoverCharge: advance?.isCoverCharge === true,
-          voucherCode: advance?.voucherCode ?? null,
         };
       }),
     },

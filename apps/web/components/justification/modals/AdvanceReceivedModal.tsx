@@ -24,7 +24,6 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
   const [notes, setNotes] = useState('');
   // The first step is mandatory: which kind of advance this is decides the form that follows.
   const [kind, setKind] = useState<'event' | 'cover' | null>(null);
-  const [voucherCode, setVoucherCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,10 +36,6 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
     }
     if (!eventDate) {
       setError('Event date is required.');
-      return;
-    }
-    if (kind === 'cover' && !/^\d{6}$/.test(voucherCode)) {
-      setError('Voucher code must be exactly 6 digits.');
       return;
     }
     setSaving(true);
@@ -56,7 +51,6 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
         notes: notes.trim() || null,
         rrn: request.rrn ?? null,
         isCoverCharge: kind === 'cover',
-        voucherCode: kind === 'cover' ? voucherCode : null,
       });
       onSaved(updated);
     } catch (err) {
@@ -138,20 +132,6 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
       />
       <label className="field-label">Notes</label>
       <textarea className="field-input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {kind === 'cover' && (
-        <>
-          <label className="field-label mt-3">Voucher Code * <span className="hint">6 digits</span></label>
-          <input
-            className="field-input"
-            inputMode="numeric"
-            maxLength={6}
-            pattern="\d{6}"
-            placeholder="000000"
-            value={voucherCode}
-            onChange={(e) => setVoucherCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          />
-        </>
-      )}
     </ModalShell>
   );
 }

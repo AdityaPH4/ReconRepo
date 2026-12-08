@@ -146,8 +146,6 @@ export interface Advance {
   closedReason: string | null;
   /** Ticked on "Advance Received" when the advance is a cover charge, not an event booking. Absent on advances recorded before the tick box existed. */
   isCoverCharge?: boolean;
-  /** Cover charges only: the voucher's 6-digit code. */
-  voucherCode?: string | null;
 }
 
 export interface AdvanceApplication {

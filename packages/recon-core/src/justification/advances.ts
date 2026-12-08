@@ -44,12 +44,11 @@ export interface EligibleAdvance {
 }
 
 /**
- * The tag shown wherever an advance is listed: a cover charge (ticked on Advance Received, with its voucher code) or an
+ * The tag shown wherever an advance is listed: a cover charge (ticked on Advance Received) or an
  * event advance. No flag means it was recorded before the tick box existed, when every advance was an event booking.
  */
-export function advanceKind(a: { isCoverCharge?: boolean; voucherCode?: string | null }): { kind: 'cover' | 'event'; label: string } {
-  if (!a.isCoverCharge) return { kind: 'event', label: 'Event advance' };
-  return { kind: 'cover', label: a.voucherCode ? `Cover charge · ${a.voucherCode}` : 'Cover charge' };
+export function advanceKind(a: { isCoverCharge?: boolean }): { kind: 'cover' | 'event'; label: string } {
+  return a.isCoverCharge ? { kind: 'cover', label: 'Cover charge' } : { kind: 'event', label: 'Event advance' };
 }
 
 /** A durable closure independent of balance — see `Advance.status`. */

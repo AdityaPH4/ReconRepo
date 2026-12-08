@@ -1480,7 +1480,7 @@ describe('buildReportHtml()', () => {
     const html = buildReportHtml({
       ...full,
       advances: {
-        repository: [event, { ...event, id: 'adv-2', custName: 'Kiran', isCoverCharge: true, voucherCode: '123456' }],
+        repository: [event, { ...event, id: 'adv-2', custName: 'Kiran', isCoverCharge: true }],
         applications: [
           ...full.advances.applications,
           { advanceId: 'adv-old', advanceCustName: 'Meera', amount: 300, targetKey: null, appliedDate: '2026-08-02' },
@@ -1489,7 +1489,7 @@ describe('buildReportHtml()', () => {
     });
     // Priya twice: her open advance and this session's application of it.
     assert.equal((html.match(/Priya <span[^>]*>Event advance<\/span>/g) ?? []).length, 2);
-    assert.match(html, /Kiran <span[^>]*>Cover charge · 123456<\/span>/);
+    assert.match(html, /Kiran <span[^>]*>Cover charge<\/span>/);
     assert.match(html, /<td>Meera<\/td>/);
   });
 });
@@ -1497,12 +1497,14 @@ describe('buildReportHtml()', () => {
 describe('advanceKind()', () => {
   it('no tick, or an advance stored before the tick box existed, is an Event advance', () => {
     assert.deepEqual(advanceKind({}), { kind: 'event', label: 'Event advance' });
-    assert.deepEqual(advanceKind({ isCoverCharge: false, voucherCode: null }), { kind: 'event', label: 'Event advance' });
+    assert.deepEqual(advanceKind({ isCoverCharge: false }), { kind: 'event', label: 'Event advance' });
   });
 
-  it('a cover charge carries its voucher code when it has one', () => {
-    assert.deepEqual(advanceKind({ isCoverCharge: true, voucherCode: '123456' }), { kind: 'cover', label: 'Cover charge · 123456' });
+  // 8 Dec 2026: no voucher code on cover charges; an older advance that still has one in storage shows just "Cover charge".
+  it('a cover charge is tagged "Cover charge", with no voucher code, even on an older advance that stored one', () => {
     assert.deepEqual(advanceKind({ isCoverCharge: true }), { kind: 'cover', label: 'Cover charge' });
+    const older = { isCoverCharge: true, voucherCode: '123456' };
+    assert.deepEqual(advanceKind(older), { kind: 'cover', label: 'Cover charge' });
   });
 });
 

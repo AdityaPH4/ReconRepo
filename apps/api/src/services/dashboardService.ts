@@ -116,7 +116,6 @@ export async function buildDashboard(outlet: OutletCode): Promise<DashboardDTO> 
         eventDate: a.advance.eventDate,
         balance: a.balance,
         isCoverCharge: a.advance.isCoverCharge === true,
-        voucherCode: a.advance.voucherCode ?? null,
       }),
     ),
   };

@@ -444,10 +444,8 @@ export interface RecordAdvanceRequest {
   notes?: string | null;
   /** The UPI tab's 12-digit RRN, when this advance was recorded from there — a real, identifiable transaction. */
   rrn?: string | null;
-  /** Chosen in the first step of the pop-up: a cover charge (needs `voucherCode`) rather than an event advance. */
+  /** Chosen in the first step of the pop-up: a cover charge rather than an event advance. */
   isCoverCharge?: boolean;
-  /** Cover charges only: the voucher's 6-digit code. */
-  voucherCode?: string | null;
 }
 
 /**
@@ -815,7 +813,6 @@ export interface DashboardOpenAdvanceDTO {
   balance: number;
   /** For the "Event advance" / "Cover charge" tag — see `advanceKind()`. */
   isCoverCharge?: boolean;
-  voucherCode?: string | null;
 }
 
 export interface DashboardAdvancesSummaryDTO {

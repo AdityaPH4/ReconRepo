@@ -447,9 +447,6 @@ export function recordAdvance(
   if (!req.custName.trim()) throw new JustificationError('Customer name is required.');
   if (!req.eventDate) throw new JustificationError('Event date is required.');
   const isCoverCharge = req.isCoverCharge === true;
-  if (isCoverCharge && !/^\d{6}$/.test(req.voucherCode ?? '')) {
-    throw new JustificationError('A cover charge needs its 6-digit voucher code.');
-  }
   if (ctx.businessDate) {
     const minDate = addDays(ctx.businessDate, 1);
     if (req.eventDate < minDate) {
@@ -485,7 +482,6 @@ export function recordAdvance(
     closedBy: null,
     closedReason: null,
     isCoverCharge,
-    voucherCode: isCoverCharge ? req.voucherCode! : null,
   };
 
   const entry = newEntry({

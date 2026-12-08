@@ -93,7 +93,7 @@ const bohRowWithAge = (b: BohRow) => {
 };
 
 /** The "Event advance" / "Cover charge" tag after an advance's customer name. */
-function advanceTag(a: { isCoverCharge?: boolean; voucherCode?: string | null }): string {
+function advanceTag(a: { isCoverCharge?: boolean }): string {
   const { kind, label } = advanceKind(a);
   return ` <span style="color:${kind === 'cover' ? '#7c3aed' : '#2563eb'};font-size:11px">${esc(label)}</span>`;
 }
