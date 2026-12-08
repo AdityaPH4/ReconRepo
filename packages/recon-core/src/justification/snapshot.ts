@@ -200,6 +200,9 @@ export interface Snapshot {
       amount: number;
       targetKey: string | null;
       appliedDate: string;
+      /** The applied advance's kind (see `advanceKind`); absent on snapshots stored before 8 Dec 2026, which never recorded it. */
+      isCoverCharge?: boolean;
+      voucherCode?: string | null;
     }>;
   };
   justifications: JustificationState['entries'];
@@ -588,6 +591,8 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
           amount: ap.amount,
           targetKey: ap.targetKey,
           appliedDate: ap.appliedDate,
+          isCoverCharge: advance?.isCoverCharge === true,
+          voucherCode: advance?.voucherCode ?? null,
         };
       }),
     },

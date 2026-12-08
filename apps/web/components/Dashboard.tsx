@@ -9,6 +9,7 @@
 import type { BohAgingBucket, DashboardBohAgingRowDTO, DashboardDTO, DashboardTipsPeriodDTO } from '@toit/contracts';
 import { fmt, fmtDate, fmtEventDate } from '@toit/recon-core/display';
 import { useEffect, useState } from 'react';
+import { AdvanceKindPill } from '@/components/advances/AdvanceKindPill';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ModalShell } from '@/components/justification/ModalShell';
 import { SubmissionCalendar } from '@/components/SubmissionCalendar';
@@ -165,7 +166,9 @@ export function Dashboard({ onLoad }: { onLoad?: (dashboard: DashboardDTO) => vo
               openAdvances.items.map((item) => (
                 <div key={item.id} className="flex items-center justify-between px-1 py-1.5">
                   <span className="text-body">
-                    {item.custName} <span className="text-tiny text-ink-3">· {fmtEventDate(item.eventDate)}</span>
+                    {item.custName}
+                    <AdvanceKindPill advance={item} />
+                    <span className="text-tiny text-ink-3"> · {fmtEventDate(item.eventDate)}</span>
                   </span>
                   <span className="font-semibold">{fmt(item.balance)}</span>
                 </div>

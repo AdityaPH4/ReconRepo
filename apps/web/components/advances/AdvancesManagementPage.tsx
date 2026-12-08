@@ -18,6 +18,7 @@ import type { AdvanceWithBalanceDTO } from '@toit/contracts';
 import { OUTLET_CODES, OUTLET_NAMES, type OutletCode, fmt, fmtEventDate, isMaterial } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ApiError, closeAdvance, listAdvances, reopenAdvance } from '@/lib/api';
+import { AdvanceKindPill } from './AdvanceKindPill';
 
 /** Mirrors the server's own window — see repositories.ts's `ADVANCE_REOPEN_WINDOW_DAYS`. Purely a UX nicety (hide a button that would just fail); the server enforces this independently regardless of what the client shows. */
 const REOPEN_WINDOW_DAYS = 7;
@@ -176,7 +177,7 @@ export function AdvancesManagementPage() {
                     {isAdmin && <td>{r.advance.outlet}</td>}
                     <td>
                       {r.advance.custName}
-                      {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge{r.advance.voucherCode ? ` · ${r.advance.voucherCode}` : ''}</span>}
+                      <AdvanceKindPill advance={r.advance} />
                       {r.advance.phone && <span className="text-ink-3 text-tiny"> · {r.advance.phone}</span>}
                     </td>
                     <td className="mono">{fmtEventDate(r.advance.eventDate)}</td>
@@ -228,7 +229,7 @@ export function AdvancesManagementPage() {
                       {isAdmin && <td>{r.advance.outlet}</td>}
                       <td>
                         {r.advance.custName}
-                        {r.advance.isCoverCharge && <span className="pill ml-2">Cover charge{r.advance.voucherCode ? ` · ${r.advance.voucherCode}` : ''}</span>}
+                        <AdvanceKindPill advance={r.advance} />
                       </td>
                       <td className="mono">{fmtEventDate(r.advance.eventDate)}</td>
                       <td className="num">{fmt(r.advance.originalAmount)}</td>

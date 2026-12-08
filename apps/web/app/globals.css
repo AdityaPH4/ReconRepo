@@ -354,6 +354,9 @@
   .pill-ok {
     @apply bg-ok-soft text-ok-ink border-ok;
   }
+  .pill-cover {
+    @apply bg-[#f5f3ff] text-[#6d28d9] border-[#ddd6fe];
+  }
 
   /* ── Results header ───────────────────────────────────────────────────── */
   .results-header {

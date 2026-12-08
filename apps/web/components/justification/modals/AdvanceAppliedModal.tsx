@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { EligibleAdvanceDTO } from '@toit/contracts';
 import { AMOUNT_EPSILON, fmt, fmtEventDate } from '@toit/recon-core/display';
 import { ApiError, applyAdvance, listEligibleAdvances } from '@/lib/api';
+import { AdvanceKindPill } from '@/components/advances/AdvanceKindPill';
 import { ModalShell } from '../ModalShell';
 import type { ModalProps } from '../types';
 
@@ -166,7 +167,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
                     <div className="min-w-0">
                       <p className={`text-body ${selected ? 'font-bold text-accent-ink' : 'font-semibold'}`}>
                         {advance.custName}
-                        {advance.isCoverCharge && <span className="pill ml-2">Cover charge</span>}
+                        <AdvanceKindPill advance={advance} />
                         {advance.eventDate && (
                           <span className="text-ink-3 font-normal"> · 📅 {fmtEventDate(advance.eventDate)}</span>
                         )}

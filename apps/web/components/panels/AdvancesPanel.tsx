@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import type { EligibleAdvanceDTO } from '@toit/contracts';
 import { fmt, fmtEventDate } from '@toit/recon-core/display';
 import { listEligibleAdvances } from '@/lib/api';
+import { AdvanceKindPill } from '@/components/advances/AdvanceKindPill';
 import { EmptyRow, PanelSection } from '@/components/ui/table';
 import { useJustification } from '@/components/justification/JustificationProvider';
 
@@ -55,6 +56,7 @@ export function AdvancesPanel() {
                 <tr key={advance.id}>
                   <td>
                     {advance.custName}
+                    <AdvanceKindPill advance={advance} />
                     {advance.phone && <span className="text-ink-3 text-tiny"> · {advance.phone}</span>}
                   </td>
                   <td className="mono">{fmtEventDate(advance.eventDate)}</td>

@@ -13,6 +13,7 @@ import {
   AMOUNT_EPSILON,
   THRESHOLD,
   advanceBalance,
+  advanceKind,
   appliedApplicationIdsOf,
   buildHdfcUpiItems,
   buildPinelabsItems,
@@ -1470,6 +1471,38 @@ describe('buildReportHtml()', () => {
     const taxesSection = html.slice(html.indexOf('<h2>Taxes</h2>'));
     assert.match(taxesSection, /<th class=ra>VAT<\/th>/);
     assert.match(taxesSection, /₹0\.00/);
+  });
+
+  // 8 Dec 2026: wherever an advance is shown it says whether it is an event advance or a cover charge.
+  it('tags every advance as an Event advance or a Cover charge, and leaves an old snapshot\'s applied row untagged', () => {
+    const full = fullSnapshot();
+    const event = full.advances.repository[0]!;
+    const html = buildReportHtml({
+      ...full,
+      advances: {
+        repository: [event, { ...event, id: 'adv-2', custName: 'Kiran', isCoverCharge: true, voucherCode: '123456' }],
+        applications: [
+          ...full.advances.applications,
+          { advanceId: 'adv-old', advanceCustName: 'Meera', amount: 300, targetKey: null, appliedDate: '2026-08-02' },
+        ],
+      },
+    });
+    // Priya twice: her open advance and this session's application of it.
+    assert.equal((html.match(/Priya <span[^>]*>Event advance<\/span>/g) ?? []).length, 2);
+    assert.match(html, /Kiran <span[^>]*>Cover charge · 123456<\/span>/);
+    assert.match(html, /<td>Meera<\/td>/);
+  });
+});
+
+describe('advanceKind()', () => {
+  it('no tick, or an advance stored before the tick box existed, is an Event advance', () => {
+    assert.deepEqual(advanceKind({}), { kind: 'event', label: 'Event advance' });
+    assert.deepEqual(advanceKind({ isCoverCharge: false, voucherCode: null }), { kind: 'event', label: 'Event advance' });
+  });
+
+  it('a cover charge carries its voucher code when it has one', () => {
+    assert.deepEqual(advanceKind({ isCoverCharge: true, voucherCode: '123456' }), { kind: 'cover', label: 'Cover charge · 123456' });
+    assert.deepEqual(advanceKind({ isCoverCharge: true }), { kind: 'cover', label: 'Cover charge' });
   });
 });
 

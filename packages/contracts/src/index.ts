@@ -813,6 +813,9 @@ export interface DashboardOpenAdvanceDTO {
   /** `yyyy-mm-dd`. */
   eventDate: string;
   balance: number;
+  /** For the "Event advance" / "Cover charge" tag — see `advanceKind()`. */
+  isCoverCharge?: boolean;
+  voucherCode?: string | null;
 }
 
 export interface DashboardAdvancesSummaryDTO {

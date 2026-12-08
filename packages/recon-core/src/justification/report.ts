@@ -19,6 +19,7 @@
 
 import { fmt } from '../util/money.js';
 import { civilToISO, fmtDate, fmtEventDate, parsePRDate } from '../util/dates.js';
+import { advanceKind } from './advances.js';
 import type { ExplainedItem } from './residual.js';
 import type { Snapshot } from './snapshot.js';
 
@@ -91,6 +92,12 @@ const bohRowWithAge = (b: BohRow) => {
   return `<tr><td>${esc(b.orderNo)}</td><td>${esc(b.custName)}</td><td>${esc(fmtDate(b.bohDate))}</td><td class=ra>${age === null ? '—' : age}</td><td class=ra>${fmt(b.amount)}</td></tr>`;
 };
 
+/** The "Event advance" / "Cover charge" tag after an advance's customer name. */
+function advanceTag(a: { isCoverCharge?: boolean; voucherCode?: string | null }): string {
+  const { kind, label } = advanceKind(a);
+  return ` <span style="color:${kind === 'cover' ? '#7c3aed' : '#2563eb'};font-size:11px">${esc(label)}</span>`;
+}
+
 export function buildReportHtml(snapshot: Snapshot): string {
   const m = snapshot.meta;
   const frs = snapshot.finalReconSummary;
@@ -137,14 +144,16 @@ export function buildReportHtml(snapshot: Snapshot): string {
   const advOpenRows = openAdvances
     .map(
       (a) =>
-        `<tr><td>${esc(a.custName)}${a.isCoverCharge ? ` <span style="color:#7c3aed;font-size:11px">· Cover charge${a.voucherCode ? ` ${esc(a.voucherCode)}` : ''}</span>` : ''}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
+        `<tr><td>${esc(a.custName)}${advanceTag(a)}</td><td>${esc(fmtEventDate(a.eventDate))}</td><td class=ra>${fmt(a.originalAmount)}</td><td class=ra>${fmt(a.appliedAmount)}</td><td class=ra style="color:#2563eb;font-weight:600">${fmt(a.balance)}</td></tr>`,
     )
     .join('');
   const advRepoById = new Map(snapshot.advances.repository.map((a) => [a.id, a]));
   const advAppliedRows = snapshot.advances.applications
     .map((ap) => {
       const eventDate = advRepoById.get(ap.advanceId)?.eventDate;
-      return `<tr><td>${esc(ap.advanceCustName)}</td><td>${eventDate ? esc(fmtEventDate(eventDate)) : '—'}</td><td>${esc(fmtEventDate(ap.appliedDate))}</td><td class=ra>${fmt(ap.amount)}</td></tr>`;
+      // An old snapshot never recorded the kind — no tag rather than a guessed one.
+      const tag = ap.isCoverCharge === undefined ? '' : advanceTag(ap);
+      return `<tr><td>${esc(ap.advanceCustName)}${tag}</td><td>${eventDate ? esc(fmtEventDate(eventDate)) : '—'}</td><td>${esc(fmtEventDate(ap.appliedDate))}</td><td class=ra>${fmt(ap.amount)}</td></tr>`;
     })
     .join('');
 

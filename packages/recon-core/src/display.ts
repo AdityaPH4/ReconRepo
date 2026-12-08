@@ -149,7 +149,7 @@ export type { ExplainedItem } from './justification/residual.js';
 export { canSubmit } from './justification/submitGate.js';
 export type { CanSubmitInput, SubmitGateResult, SubmitStatus } from './justification/submitGate.js';
 
-export { advanceBalance, eligibleAdvances, isAdvanceClosed, isAdvanceExhausted } from './justification/advances.js';
+export { advanceBalance, advanceKind, eligibleAdvances, isAdvanceClosed, isAdvanceExhausted } from './justification/advances.js';
 export type { EligibleAdvance } from './justification/advances.js';
 
 export { eligibleBohEntries } from './justification/boh.js';
