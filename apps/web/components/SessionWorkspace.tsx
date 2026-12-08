@@ -222,7 +222,7 @@ function TransactionView({
               title="Digitory"
               totals={totals.digitory ?? { prTotal: 0, summaryTotal: null, diff: null }}
               rows={result.digitory ?? []}
-              note="No Digitory Report uploaded — Digitory compares the Payment Report total with the Sales Summary's PAYMENT_GATEWAY line."
+              note="No Digitory Report uploaded — Digitory compares the Payment Report total with the Sale Summary's PAYMENT_GATEWAY line."
             />
           </>
         ))}

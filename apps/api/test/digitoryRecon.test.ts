@@ -87,8 +87,20 @@ describe('runReconciliation() — Digitory', () => {
     assert.equal(row.diff, -1);
   });
 
-  it('a Sale Summary without a PAYMENT_GATEWAY line leaves the comparison empty ("No summary")', async () => {
+  // Regression (8 Dec 2026): the tile read "No summary" while the FRS row counted the missing line as ₹0.
+  it('a Sale Summary without a PAYMENT_GATEWAY line counts as ₹0 — tile and FRS row give the same difference', async () => {
     const out = await run({ summaryLines: [] });
-    assert.deepEqual(out.totals.digitory, { prTotal: 7, summaryTotal: null, diff: null });
+    assert.deepEqual(out.totals.digitory, { prTotal: 7, summaryTotal: 0, diff: -7 });
+    assert.equal(out.frs.rows.find((r) => r.label === 'Digitory')!.diff, out.totals.digitory!.diff);
+  });
+
+  it('no Digitory sales and no PAYMENT_GATEWAY line is ₹0 against ₹0, not "No summary"', async () => {
+    const out = await runReconciliation({
+      pr: file([TOP, HEADER, '11058701,,26-Nov-2026 20:05:00,Ravi,,CASH,Cash,,,,,100.00,0.00,,'].join('\n'), 'Payment Report.csv'),
+      zip: { buffer: await emptyZip(), originalName: 'AllTransactions.zip' },
+      sum: file(SUMMARY([]), 'Sale Summary.csv'),
+      gmOutlet: 'BAGT',
+    });
+    assert.deepEqual(out.totals.digitory, { prTotal: 0, summaryTotal: 0, diff: 0 });
   });
 });

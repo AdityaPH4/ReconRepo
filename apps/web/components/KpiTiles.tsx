@@ -155,7 +155,7 @@ function buildTiles(session: SessionDTO): Tile[] {
   const linkJustified = linkCompleteness ? 0 : entryNet(entries, 'hdfc_link');
 
   // ── Digitory ─────────────────────────────────────────────────────────
-  // Same as HDFC Link; a Sale Summary with no PAYMENT_GATEWAY line reads "No summary".
+  // Same as HDFC Link. A Sale Summary with no PAYMENT_GATEWAY line counts as ₹0 (server-side).
   const dgCompleteness = digitoryCompleteness(result.digitoryStmt as never, entries, justification.squareOff);
   const dgSummaryDiff = totals.digitory?.diff ?? null;
   const digitoryDiff = dgCompleteness ? dgCompleteness.netDiff : (dgSummaryDiff ?? 0);

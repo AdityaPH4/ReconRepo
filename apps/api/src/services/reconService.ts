@@ -480,7 +480,8 @@ function buildTotals(
     kotakUpi: drawerTotals(sumAmounts(kotakRows), drawer('Kotak Static UPI')),
     bank: drawerTotals(sumAmounts(result.bank), drawer('Bank transfer')),
     hdfcLink: drawerTotals(sumAmounts(result.hdfcLink), drawer('HDFC Payment Link')),
-    digitory: drawerTotals(sumAmounts(result.digitory ?? []), drawer('PAYMENT_GATEWAY')),
+    // No PAYMENT_GATEWAY line in an uploaded Sale Summary means ₹0 — the same figure the FRS row uses.
+    digitory: drawerTotals(sumAmounts(result.digitory ?? []), summaryData ? (drawer('PAYMENT_GATEWAY') ?? 0) : null),
     bills: drawerTotals(sumAmounts(result.bills), drawer('Bills on Hold')),
     swiggy: {
       prTotal: sumAmounts(result.swiggy),
