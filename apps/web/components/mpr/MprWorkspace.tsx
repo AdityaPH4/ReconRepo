@@ -138,7 +138,8 @@ export function MprWorkspace({
   const handleResolved = afterRowChange ? () => afterRowChange() : setSession;
   const [tab, setTab] = useState<TabId>('amex');
   const [hdfcSub, setHdfcSub] = useState<HdfcSub>('hdfc_upi');
-  const [ambiguousSub, setAmbiguousSub] = useState<AmbiguousSub>('duplicates');
+  // Unexpected bank credits are the ones that need a person, so they come first and open by default.
+  const [ambiguousSub, setAmbiguousSub] = useState<AmbiguousSub>('unexpected');
   const { result } = session;
   // A pooled day-view scoped to one outlet — bank-side rows (duplicates, unexpected) carry no outlet, so the API leaves them out there.
   const outletScopedDay = session.meta.id.startsWith('gm-day:');
@@ -377,9 +378,9 @@ export function MprWorkspace({
           <SubTabs
             tabs={(
               [
+                { id: 'unexpected', label: 'Unexpected MPR' },
                 { id: 'duplicates', label: 'Duplicate RRNs' },
                 { id: 'mismatch', label: 'Amount mismatch' },
-                { id: 'unexpected', label: 'Unexpected MPR' },
               ] as const
             ).map((s) => ({ ...s, badge: String(ambiguousCount[s.id]), ok: ambiguousCount[s.id] === 0 }))}
             active={ambiguousSub}
