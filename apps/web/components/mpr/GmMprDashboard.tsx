@@ -14,7 +14,7 @@
  * GM can always comment.
  */
 
-import type { GmMprStatusDTO, MprSessionDTO } from '@toit/contracts';
+import type { GmMprStatusDTO, MprSessionViewDTO } from '@toit/contracts';
 import { fmtEventDate, OUTLET_NAMES } from '@toit/recon-core/display';
 import { useEffect, useState } from 'react';
 import { ApiError, getGmMprDaySession, getGmMprStatus } from '@/lib/mprApi';
@@ -24,7 +24,7 @@ export function GmMprDashboard() {
   const [status, setStatus] = useState<GmMprStatusDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [daySession, setDaySession] = useState<MprSessionDTO | null>(null);
+  const [daySession, setDaySession] = useState<MprSessionViewDTO | null>(null);
   const [dayError, setDayError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
 

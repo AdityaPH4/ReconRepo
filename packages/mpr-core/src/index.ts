@@ -70,12 +70,17 @@ export { hdfcCardKey } from './util/hdfcCard.js';
 export {
   HDFC_TILE_BANKS,
   TILE_BANKS,
+  TILE_GROUPS,
   dayTiles,
+  sumByTile,
+  upiPosAmount,
   type DayTiles,
   type DayTilesInput,
+  type MoneyTotal,
   type OpenResolved,
   type TileBank,
   type TileCount,
+  type TileGroup,
 } from './engine/dayTiles.js';
 export { parseMprFile } from './parsers/mprFile.js';
 export { parseAmexCSV } from './parsers/amexCsv.js';

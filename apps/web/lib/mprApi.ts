@@ -10,7 +10,7 @@ import type {
   GmMprStatusDTO,
   MprRangeCountersDTO,
   MprOpenRowDTO,
-  MprSessionDTO,
+  MprSessionViewDTO,
 } from '@toit/contracts';
 import { authHeaders, getToken } from './auth';
 
@@ -38,9 +38,9 @@ async function unwrap<T>(res: Response): Promise<T> {
   throw new ApiError(message, res.status);
 }
 
-export async function getMprSession(id: string): Promise<MprSessionDTO> {
+export async function getMprSession(id: string): Promise<MprSessionViewDTO> {
   const res = await fetch(`${API_BASE}/api/mpr-sessions/${id}`, { cache: 'no-store', headers: authHeaders() });
-  return unwrap<MprSessionDTO>(res);
+  return unwrap<MprSessionViewDTO>(res);
 }
 
 /** URL for the CSV export — used directly as an `<a href>`, not fetched here; the token rides along as `?token=` since a plain link can't carry a header. */
@@ -74,21 +74,21 @@ export async function getGmMprStatus(): Promise<GmMprStatusDTO> {
 }
 
 /** A GM's own outlet, pooled across every stored run, for one business date — the day-wise drill-down from their dashboard's date picker. */
-export async function getGmMprDaySession(date: string): Promise<MprSessionDTO> {
+export async function getGmMprDaySession(date: string): Promise<MprSessionViewDTO> {
   const res = await fetch(`${API_BASE}/api/mpr-sessions/gm-day?date=${encodeURIComponent(date)}`, {
     cache: 'no-store',
     headers: authHeaders(),
   });
-  return unwrap<MprSessionDTO>(res);
+  return unwrap<MprSessionViewDTO>(res);
 }
 
 /** One outlet (or every outlet, for `outlet: 'ALL'`), pooled across every stored run, for one business date — admin-only, backs the main dashboard's outlet + date pickers. */
-export async function getAdminMprDaySession(date: string, outlet: string): Promise<MprSessionDTO> {
+export async function getAdminMprDaySession(date: string, outlet: string): Promise<MprSessionViewDTO> {
   const res = await fetch(
     `${API_BASE}/api/mpr-sessions/day?date=${encodeURIComponent(date)}&outlet=${encodeURIComponent(outlet)}`,
     { cache: 'no-store', headers: authHeaders() },
   );
-  return unwrap<MprSessionDTO>(res);
+  return unwrap<MprSessionViewDTO>(res);
 }
 
 /** URL for the admin day session's CSV export — same `?token=` pattern as `mprExportCsvUrl`. */
@@ -98,23 +98,23 @@ export function mprDayExportCsvUrl(date: string, outlet: string): string {
 }
 
 /** Resolves one open row with a required note. Admin-only. */
-export async function closeMprRow(sessionId: string, rowId: string, note: string): Promise<MprSessionDTO> {
+export async function closeMprRow(sessionId: string, rowId: string, note: string): Promise<MprSessionViewDTO> {
   const body: CloseMprRowRequest = { note };
   const res = await fetch(`${API_BASE}/api/mpr-sessions/${sessionId}/rows/${rowId}/close`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   });
-  return unwrap<MprSessionDTO>(res);
+  return unwrap<MprSessionViewDTO>(res);
 }
 
 /** Adds a comment to an open row. Open to anyone who can view the MPR module — not admin-only. */
-export async function addMprRowComment(sessionId: string, rowId: string, text: string): Promise<MprSessionDTO> {
+export async function addMprRowComment(sessionId: string, rowId: string, text: string): Promise<MprSessionViewDTO> {
   const body: AddMprRowCommentRequest = { text };
   const res = await fetch(`${API_BASE}/api/mpr-sessions/${sessionId}/rows/${rowId}/comments`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   });
-  return unwrap<MprSessionDTO>(res);
+  return unwrap<MprSessionViewDTO>(res);
 }

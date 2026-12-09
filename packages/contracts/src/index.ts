@@ -38,9 +38,12 @@ import type {
   AdapterKey,
   AmbiguousMprRow,
   AmexResult,
+  BankFamily,
+  DayTiles,
   MatchResult,
   PendingRow,
   SettledRow,
+  TileGroup,
   UnexpectedMprRow,
   UpiResult,
 } from '@toit/mpr-core';
@@ -608,11 +611,20 @@ export interface MprRowCommentDTO {
 }
 
 export type MprSettledRowDTO = SettledRow & MprRowClosureDTO;
-export type MprPendingRowDTO = PendingRow & MprRowClosureDTO;
+export type MprPendingRowDTO = PendingRow &
+  MprRowClosureDTO & {
+    /** Set by the server on the way to the screen: the bank tab the row is listed under, and its POS date as `YYYY-MM-DD`. */
+    _bank?: BankFamily;
+    _plDate?: string | null;
+  };
 export type MprAmbiguousRowDTO = AmbiguousMprRow & MprRowClosureDTO;
 export type MprUnexpectedRowDTO = UnexpectedMprRow & MprRowClosureDTO;
 export type MprAmexResultDTO = AmexResult & MprRowClosureDTO;
-export type MprUpiResultDTO = UpiResult & MprRowClosureDTO;
+export type MprUpiResultDTO = UpiResult &
+  MprRowClosureDTO & {
+    /** Set by the server on the way to the screen: the POS side, its orders' amounts added up. */
+    _posAmount?: number;
+  };
 
 /**
  * No longer a bare alias of `MatchResult` — every bucket now holds the
@@ -713,41 +725,45 @@ export interface MprSessionMetaDTO {
 }
 
 /**
- * Row counts read straight from the saved POS-recon JSON of the day (and
- * outlet) a day view shows — what each bank tile's total must equal. Only
- * the pooled day views carry it; a stored run has no single day to check.
- * `hdfc_static` counts distinct Static UPI order numbers (not ledger rows).
+ * The day view's self-check, worked out by the server: each bank tile against
+ * the rows the day's saved POS-recon JSON holds (Static UPI counts distinct
+ * order numbers), and against the day's running counters (cleared = settled +
+ * resolved). Only the pooled day views carry it; a stored run has no single day to check.
  */
-export interface MprSnapshotCountsDTO {
-  /** How many submitted POS-recon sessions the counts come from. */
+export interface MprDayCheckDTO {
+  /** How many submitted POS-recon sessions the JSON counts come from. */
   sessions: number;
-  counts: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', number>;
+  /** What disagrees: the JSON has more rows than the tiles (or the tiles more), the counters differ from the tiles, or the counters hold nothing for this day yet. */
+  problem: 'json-more' | 'tiles-more' | 'counters' | 'counters-empty' | null;
+  /** AMEX, HDFC, Pinelabs, Kotak. `counter` is null until the counters hold this day; `ok` is false for a tile the problem names. */
+  banks: Array<{ label: string; json: number; tile: number; done: number; counter: { total: number; cleared: number } | null; ok: boolean }>;
 }
 
-/**
- * The day's running progress counters, per bank: `total` is the day's POS
- * transactions (from its JSON, fixed when the day is imported); the rest is
- * what MPR has cleared so far. Open = total − settled − resolved.
- */
-export interface MprDayCountersDTO {
-  counts: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', { total: number; settled: number; resolved: number; mismatch: number }>;
-}
-
-/** Per-day, per-bank cleared/total from the counters alone — `GET /api/mpr-sessions/range-counters`. */
+/** Per-day cleared/total per bank tile, from the counters alone, HDFC's four families added up on the server — `GET /api/mpr-sessions/range-counters`. */
 export interface MprRangeCountersDTO {
   days: Array<{
     date: string;
-    counts: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', { total: number; cleared: number }>;
+    banks: GmMprDaySummaryDTO['banks'];
     /** Open bank-side rows MPR could not match (Unexpected, Ambiguous, AMEX with no POS sale), filed by bank business date. With an outlet, only rows tied to it — AMEX never is. Absent when they couldn't be read. */
-    unexpected?: Record<'amex' | 'kotak' | 'pinelabs' | 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_link' | 'hdfc_static', number>;
+    unexpected?: Record<TileGroup, number>;
   }>;
+  /** Each tile's Unexpected over the 30 days. Absent when they couldn't be read. */
+  unexpected?: Record<TileGroup, number>;
 }
 
 export interface MprSessionDTO {
   meta: MprSessionMetaDTO;
   result: MprMatchResultDTO;
-  snapshotCounts?: MprSnapshotCountsDTO;
-  dayCounters?: MprDayCountersDTO;
+}
+
+/**
+ * A session as the MPR screens get it: every number they show worked out by
+ * the server (mpr-core `dayTiles`), and rows labelled with what the screens
+ * group and show them by — the page does no counting, sums or date parsing.
+ */
+export interface MprSessionViewDTO extends MprSessionDTO {
+  tiles: DayTiles;
+  check?: MprDayCheckDTO;
 }
 
 /** Row shown in the MPR session list. */

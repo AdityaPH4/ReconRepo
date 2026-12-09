@@ -12,7 +12,7 @@
  * below).
  */
 
-import type { MprSessionDTO } from '@toit/contracts';
+import type { MprSessionViewDTO } from '@toit/contracts';
 import { OUTLET_CODES, OUTLET_NAMES, todayIsoIST } from '@toit/recon-core';
 import { useEffect, useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
@@ -31,7 +31,7 @@ export function MprApp() {
   // used to flash the previous date's result (usually today's "no runs") first, and a slow answer for a date already
   // clicked away from could overwrite the newer one.
   const viewKey = `${selectedOutlet}|${selectedDate}|${refreshNonce}`;
-  const [loaded, setLoaded] = useState<{ key: string; session: MprSessionDTO | null; error: string | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; session: MprSessionViewDTO | null; error: string | null } | null>(null);
 
   useEffect(() => {
     if (user.role === 'gm') return;

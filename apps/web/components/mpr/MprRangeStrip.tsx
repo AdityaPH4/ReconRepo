@@ -12,15 +12,13 @@ import { fmtEventDate } from '@toit/recon-core/display';
 import { useEffect, useState } from 'react';
 import { ApiError, getMprRangeCounters } from '@/lib/mprApi';
 
+// Every number is the server's: HDFC's four families are added up there, the same way as the GM summary.
 const COLUMNS = [
-  { label: 'AMEX', keys: ['amex'] },
-  { label: 'HDFC', keys: ['hdfc_upi', 'hdfc_dynamic', 'hdfc_static', 'hdfc_link'] },
-  { label: 'Pinelabs', keys: ['pinelabs'] },
-  { label: 'Kotak', keys: ['kotak'] },
+  { label: 'AMEX', key: 'amex' },
+  { label: 'HDFC', key: 'hdfc' },
+  { label: 'Pinelabs', key: 'pinelabs' },
+  { label: 'Kotak', key: 'kotak' },
 ] as const;
-
-type Day = MprRangeCountersDTO['days'][number];
-const sumOf = (d: Day, keys: readonly (keyof Day['counts'])[]) => (d.unexpected ? keys.reduce((n, k) => n + d.unexpected![k], 0) : null);
 
 /** Open bank rows MPR could not match: grey for a few, yellow from 5, a muted 0 for none. */
 function UnexpectedBadge({ n }: { n: number }) {
@@ -64,11 +62,11 @@ export function MprRangeStrip({ outlet, refreshKey, selectedDate, onSelectDate }
               <th className="text-left!">Business date</th>
               {COLUMNS.map((c) => <th key={c.label} className="num">{c.label}</th>)}
             </tr>
-            {data.days.some((d) => d.unexpected) && (
+            {data.unexpected && (
               <tr>
                 <th className="text-left!">30d Unexpected:</th>
                 {COLUMNS.map((c) => (
-                  <th key={c.label} className="num"><UnexpectedBadge n={data.days.reduce((n, d) => n + (sumOf(d, c.keys) ?? 0), 0)} /></th>
+                  <th key={c.label} className="num"><UnexpectedBadge n={data.unexpected![c.key]} /></th>
                 ))}
               </tr>
             )}
@@ -78,13 +76,11 @@ export function MprRangeStrip({ outlet, refreshKey, selectedDate, onSelectDate }
               <tr key={d.date} className={`cursor-pointer ${d.date === selectedDate ? 'bg-sunken' : ''}`} onClick={() => onSelectDate(d.date)}>
                 <td className="text-left!">{fmtEventDate(d.date)}</td>
                 {COLUMNS.map((c) => {
-                  const total = c.keys.reduce((n, k) => n + d.counts[k].total, 0);
-                  const cleared = c.keys.reduce((n, k) => n + d.counts[k].cleared, 0);
-                  const unexpected = sumOf(d, c.keys);
+                  const { total, reconciled } = d.banks[c.key];
                   return (
-                    <td key={c.label} className={`num ${total === 0 ? 'text-ink-3' : cleared >= total ? 'text-ok' : 'text-err font-semibold'}`}>
-                      {total === 0 ? '—' : `${cleared}/${total}`}
-                      {unexpected !== null && <UnexpectedBadge n={unexpected} />}
+                    <td key={c.label} className={`num ${total === 0 ? 'text-ink-3' : reconciled >= total ? 'text-ok' : 'text-err font-semibold'}`}>
+                      {total === 0 ? '—' : `${reconciled}/${total}`}
+                      {d.unexpected && <UnexpectedBadge n={d.unexpected[c.key]} />}
                     </td>
                   );
                 })}

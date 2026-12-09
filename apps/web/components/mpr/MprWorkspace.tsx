@@ -6,8 +6,7 @@
  * Ported from `mpr-recon (10).html` lines 1310–1720 (`renderResults`/`renderTab`).
  */
 
-import type { MprRowClosureDTO, MprSessionDTO } from '@toit/contracts';
-import { bankFamily, dayTiles, normDate, type BankFamily } from '@toit/mpr-core';
+import type { MprRowClosureDTO, MprSessionViewDTO } from '@toit/contracts';
 import { useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { addMprRowComment, closeMprRow, mprExportCsvUrl } from '@/lib/mprApi';
@@ -16,7 +15,7 @@ import { EmptyRow, LoadMoreSentinel, PanelSection, diffClass, useRevealOnScroll 
 type TabId = 'amex' | 'hdfc' | 'pinelabs' | 'kotak' | 'ambiguous';
 type HdfcSub = 'hdfc_upi' | 'hdfc_dynamic' | 'hdfc_static' | 'hdfc_link';
 type AmbiguousSub = 'duplicates' | 'mismatch' | 'unexpected';
-type LedgerFamily = Exclude<BankFamily, 'amex'>;
+type MoneyTotal = MprSessionViewDTO['tiles']['totals']['mismatch'];
 
 const HDFC_SUBS: Array<{ id: HdfcSub; label: string }> = [
   { id: 'hdfc_upi', label: 'HDFC UPI' },
@@ -38,7 +37,6 @@ function EmptyTable({ message }: { message: string }) {
 
 type Count = { done: number; total: number };
 const fraction = (c: Count) => `${c.done}/${c.total}`;
-const addCounts = (...cs: Count[]): Count => ({ done: cs.reduce((s, c) => s + c.done, 0), total: cs.reduce((s, c) => s + c.total, 0) });
 
 function SubTabs<T extends string>({ tabs, active, onSelect }: { tabs: Array<{ id: T; label: string; badge: string; ok: boolean }>; active: T; onSelect: (id: T) => void }) {
   return (
@@ -59,20 +57,22 @@ function SubTabs<T extends string>({ tabs, active, onSelect }: { tabs: Array<{ i
 function BankTab({
   count,
   open,
+  totals,
   sessionId,
   onResolved,
 }: {
   count: Count;
-  open: MprSessionDTO['result']['pending'];
+  open: MprSessionViewDTO['result']['pending'];
+  totals: Record<string, number>;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   return (
     <>
       <p className="text-tiny text-ink-3 mb-2">
-        {count.done} reconciled · {count.total - count.done} not reconciled (amount mismatches are under Ambiguous)
+        {fraction(count)} reconciled (amount mismatches are under Ambiguous)
       </p>
-      <PendingTab rows={open} sessionId={sessionId} onResolved={onResolved} />
+      <PendingTab rows={open} totals={totals} sessionId={sessionId} onResolved={onResolved} />
     </>
   );
 }
@@ -117,7 +117,7 @@ export function MprWorkspace({
   exportUrl,
   afterRowChange,
 }: {
-  session: MprSessionDTO;
+  session: MprSessionViewDTO;
   /** Hide the CSV export link — there's no real stored session behind a synthetic (e.g. GM day-view) one for it to export. */
   hideExport?: boolean;
   /** Override the export link's URL — a pooled/synthetic session (e.g. the admin day-view) has its own dedicated export route rather than `session.meta.id`'s. */
@@ -144,30 +144,14 @@ export function MprWorkspace({
   // A pooled day-view scoped to one outlet — bank-side rows (duplicates, unexpected) carry no outlet, so the API leaves them out there.
   const outletScopedDay = session.meta.id.startsWith('gm-day:');
 
-  // Every tile number comes from mpr-core's dayTiles() — the same function the GM summary and the counter checks use.
-  const isDone = (r: MprRowClosureDTO) => r.status === 'closed';
-  const counted = dayTiles(result);
-  const ledgerCount: Record<LedgerFamily, Count> = {
-    kotak: counted.banks.kotak,
-    pinelabs: counted.banks.pinelabs,
-    hdfc_upi: counted.banks.hdfc_upi,
-    hdfc_dynamic: counted.banks.hdfc_dynamic,
-    hdfc_link: counted.banks.hdfc_link,
-  };
-  const openByFamily = Object.fromEntries(Object.keys(ledgerCount).map((f) => [f, []])) as unknown as Record<
-    LedgerFamily,
-    MprSessionDTO['result']['pending']
-  >;
-  for (const r of result.pending) if (!isDone(r)) openByFamily[bankFamily(r.acquirer) as LedgerFamily].push(r);
-  const staticUpi: Count = counted.banks.hdfc_static;
+  // Every number on this page is the server's (mpr-core dayTiles, sent with the session) — the page only shows it.
+  const counted = session.tiles;
+  const ledgerCount = counted.banks;
+  // Each bank tab lists its open ledger rows; the server labels every row with the tab it belongs to.
+  const openIn = (bank: string) => result.pending.filter((r) => r.status !== 'closed' && r._bank === bank);
   const amex: Count = counted.banks.amex;
   const manualUpiEntries = counted.manualUpiEntries;
-  const hdfcCount: Record<HdfcSub, Count> = {
-    hdfc_upi: ledgerCount.hdfc_upi,
-    hdfc_dynamic: ledgerCount.hdfc_dynamic,
-    hdfc_static: staticUpi,
-    hdfc_link: ledgerCount.hdfc_link,
-  };
+  const hdfcCount: Record<HdfcSub, Count> = counted.banks;
   const hdfc = counted.hdfc;
   // The Ambiguous tile and its badges go by what is still open; resolved rows stay listed below, marked resolved.
   const ambiguousCount: Record<AmbiguousSub, number> = {
@@ -175,8 +159,7 @@ export function MprWorkspace({
     mismatch: counted.ambiguous.mismatch.open,
     unexpected: counted.ambiguous.unexpected.open,
   };
-  const ambiguousResolved =
-    counted.ambiguous.duplicates.resolved + counted.ambiguous.mismatch.resolved + counted.ambiguous.unexpected.resolved;
+  const ambiguousResolved = counted.ambiguousResolved;
   const ambiguousTotal = counted.ambiguousOpen;
 
   const bankTile = (id: TabId, label: string, c: Count) => ({
@@ -191,51 +174,9 @@ export function MprWorkspace({
     sub: `reconciled / total in ledger${manualUpiEntries ? ` · +${manualUpiEntries} manual entr${manualUpiEntries === 1 ? 'y' : 'ies'} listed separately` : ''}`,
   };
 
-  // What each tile's total must equal: the rows the day's saved POS JSON holds. Only pooled day views carry it.
-  const snapshot = session.snapshotCounts;
-  const tileTotals = {
-    amex: amex.total,
-    kotak: ledgerCount.kotak.total,
-    pinelabs: ledgerCount.pinelabs.total,
-    hdfc_upi: ledgerCount.hdfc_upi.total,
-    hdfc_dynamic: ledgerCount.hdfc_dynamic.total,
-    hdfc_link: ledgerCount.hdfc_link.total,
-    hdfc_static: staticUpi.total,
-  };
-  const checkRows = [
-    { label: 'AMEX', keys: ['amex'] as const },
-    { label: 'HDFC', keys: ['hdfc_upi', 'hdfc_dynamic', 'hdfc_static', 'hdfc_link'] as const },
-    { label: 'Pinelabs', keys: ['pinelabs'] as const },
-    { label: 'Kotak', keys: ['kotak'] as const },
-  ].map((c) => ({
-    label: c.label,
-    json: snapshot ? c.keys.reduce((n, k) => n + snapshot.counts[k], 0) : 0,
-    tile: c.keys.reduce((n, k) => n + tileTotals[k], 0),
-  }));
-  const checkFailures = checkRows.filter((c) => c.json !== c.tile);
-
-  // The day's running counters (total from the JSON, cleared so far). They must agree with the tiles — a gap means a counter update was missed. Hidden until the day has been counted at all.
-  const counterBanks = [
-    { label: 'AMEX', keys: ['amex'] as const, done: amex.done },
-    { label: 'HDFC', keys: ['hdfc_upi', 'hdfc_dynamic', 'hdfc_static', 'hdfc_link'] as const, done: hdfc.done },
-    { label: 'Pinelabs', keys: ['pinelabs'] as const, done: ledgerCount.pinelabs.done },
-    { label: 'Kotak', keys: ['kotak'] as const, done: ledgerCount.kotak.done },
-  ];
-  const dayCounters = session.dayCounters?.counts;
-  const counterRows = dayCounters
-    ? counterBanks.map((c) => ({
-        label: c.label,
-        total: c.keys.reduce((n, k) => n + dayCounters[k].total, 0),
-        cleared: c.keys.reduce((n, k) => n + dayCounters[k].settled + dayCounters[k].resolved, 0),
-        tileDone: c.done,
-      }))
-    : [];
-  const countersBuilt = counterRows.some((c) => c.total > 0);
-  // Counters exist (the tables are there) but hold nothing for a day whose tiles have transactions: not built yet for this day.
-  const countersMissing = dayCounters !== undefined && !countersBuilt && checkRows.some((c) => c.tile > 0);
-  const counterFailures = countersBuilt
-    ? counterRows.filter((c, i) => c.total !== checkRows[i]!.tile || c.cleared !== c.tileDone)
-    : [];
+  // Each tile checked against the day's saved POS JSON and its running counters — worked out by the server. Only pooled day views carry it.
+  const check = session.check;
+  const failing = check?.banks.filter((b) => !b.ok) ?? [];
   const tiles = [
     bankTile('amex', 'AMEX', amex),
     hdfcTile,
@@ -312,35 +253,35 @@ export function MprWorkspace({
         })}
       </div>
 
-      {snapshot && snapshot.sessions > 0 && (
-        <div className={`alert ${checkFailures.length || counterFailures.length || countersMissing ? 'alert-warn' : 'alert-info'}`} data-testid="snapshot-check">
-          <span>{checkFailures.length || counterFailures.length || countersMissing ? '⚠' : '✓'}</span>
+      {check && check.sessions > 0 && (
+        <div className={`alert ${check.problem ? 'alert-warn' : 'alert-info'}`} data-testid="snapshot-check">
+          <span>{check.problem ? '⚠' : '✓'}</span>
           <span>
-            {counterFailures.length > 0 && !checkFailures.length ? (
+            {check.problem === 'counters' ? (
               <>
                 <strong>The day&apos;s counters don&apos;t match the tiles.</strong>{' '}
-                {counterFailures.map((c) => `${c.label}: counter ${c.cleared}/${c.total} cleared, tiles ${c.tileDone}/${checkRows.find((r) => r.label === c.label)!.tile}`).join(' · ')}. A counter update was missed; run the counter rebuild (apps/api/scripts/rebuildMprCounters.ts) to correct it.
+                {failing.map((c) => `${c.label}: counter ${c.counter?.cleared}/${c.counter?.total} cleared, tiles ${c.done}/${c.tile}`).join(' · ')}. A counter update was missed; run the counter rebuild (apps/api/scripts/rebuildMprCounters.ts) to correct it.
               </>
-            ) : checkFailures.length ? (
+            ) : check.problem === 'json-more' || check.problem === 'tiles-more' ? (
               <>
                 <strong>Tile totals don&apos;t match this day&apos;s saved POS recon JSON.</strong>{' '}
-                {checkFailures.map((c) => `${c.label}: JSON has ${c.json}, tiles count ${c.tile}`).join(' · ')}.{' '}
-                {checkFailures.some((c) => c.json > c.tile)
+                {failing.map((c) => `${c.label}: JSON has ${c.json}, tiles count ${c.tile}`).join(' · ')}.{' '}
+                {check.problem === 'json-more'
                   ? 'Some JSON rows have not been through an MPR run yet (e.g. submitted after the last run).'
                   : 'The tiles hold more rows than the JSON — a re-submitted day may be double counted.'}
               </>
-            ) : countersMissing ? (
+            ) : check.problem === 'counters-empty' ? (
               <>
                 <strong>This day&apos;s counters are empty.</strong> The tiles are right, but the per-day counter has not been built for this day yet; run the counter rebuild (apps/api/scripts/rebuildMprCounters.ts).
               </>
             ) : (
               <>
                 <strong>Checked against this day&apos;s saved POS recon JSON</strong>
-                {snapshot.sessions > 1 ? ` (${snapshot.sessions} sessions)` : ''}: {checkRows.map((c) => `${c.label} ${c.json}`).join(' · ')} — every tile total matches.
-                {countersBuilt && (
+                {check.sessions > 1 ? ` (${check.sessions} sessions)` : ''}: {check.banks.map((c) => `${c.label} ${c.json}`).join(' · ')} — every tile total matches.
+                {check.banks.some((c) => c.counter) && (
                   <>
                     {' '}
-                    Day counter (cleared / total): {counterRows.map((c) => `${c.label} ${c.cleared}/${c.total}`).join(' · ')}.
+                    Day counter (cleared / total): {check.banks.map((c) => `${c.label} ${c.counter?.cleared}/${c.counter?.total}`).join(' · ')}.
                   </>
                 )}
               </>
@@ -349,7 +290,9 @@ export function MprWorkspace({
         </div>
       )}
 
-      {tab === 'amex' && <AmexTab rows={result.amexResults} sessionId={session.meta.id} onResolved={handleResolved} />}
+      {tab === 'amex' && (
+        <AmexTab rows={result.amexResults} count={amex} tab={counted.amexTab} sessionId={session.meta.id} onResolved={handleResolved} />
+      )}
 
       {tab === 'hdfc' && (
         <>
@@ -359,18 +302,18 @@ export function MprWorkspace({
             onSelect={setHdfcSub}
           />
           {hdfcSub === 'hdfc_static' ? (
-            <UpiTab rows={result.upiResults} sessionId={session.meta.id} onResolved={handleResolved} />
+            <UpiTab rows={result.upiResults} totals={counted.totals.upi} sessionId={session.meta.id} onResolved={handleResolved} />
           ) : (
-            <BankTab count={hdfcCount[hdfcSub]} open={openByFamily[hdfcSub]} sessionId={session.meta.id} onResolved={handleResolved} />
+            <BankTab count={hdfcCount[hdfcSub]} open={openIn(hdfcSub)} totals={counted.totals.pendingByAcquirer} sessionId={session.meta.id} onResolved={handleResolved} />
           )}
         </>
       )}
 
       {tab === 'pinelabs' && (
-        <BankTab count={ledgerCount.pinelabs} open={openByFamily.pinelabs} sessionId={session.meta.id} onResolved={handleResolved} />
+        <BankTab count={ledgerCount.pinelabs} open={openIn('pinelabs')} totals={counted.totals.pendingByAcquirer} sessionId={session.meta.id} onResolved={handleResolved} />
       )}
       {tab === 'kotak' && (
-        <BankTab count={ledgerCount.kotak} open={openByFamily.kotak} sessionId={session.meta.id} onResolved={handleResolved} />
+        <BankTab count={ledgerCount.kotak} open={openIn('kotak')} totals={counted.totals.pendingByAcquirer} sessionId={session.meta.id} onResolved={handleResolved} />
       )}
 
       {tab === 'ambiguous' && (
@@ -399,10 +342,10 @@ export function MprWorkspace({
             <AmbiguousTab rows={result.ambiguous} sessionId={session.meta.id} onResolved={handleResolved} />
           )}
           {ambiguousSub === 'mismatch' && (
-            <MismatchTab rows={result.amountMismatch} sessionId={session.meta.id} onResolved={handleResolved} />
+            <MismatchTab rows={result.amountMismatch} total={counted.totals.mismatch} sessionId={session.meta.id} onResolved={handleResolved} />
           )}
           {ambiguousSub === 'unexpected' && (
-            <UnexpectedTab rows={result.unexpected} sessionId={session.meta.id} onResolved={handleResolved} />
+            <UnexpectedTab rows={result.unexpected} totals={counted.totals.unexpectedBySource} sessionId={session.meta.id} onResolved={handleResolved} />
           )}
         </>
       )}
@@ -422,7 +365,7 @@ export function ResolveRow({
 }: {
   sessionId: string;
   row: MprRowClosureDTO;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   const user = useCurrentUser();
   const [busy, setBusy] = useState(false);
@@ -489,12 +432,14 @@ export function ResolveRow({
 
 function MismatchTab({
   rows,
+  total,
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['amountMismatch'];
+  rows: MprSessionViewDTO['result']['amountMismatch'];
+  total: MoneyTotal;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   return (
     <div className="panel">
@@ -536,11 +481,9 @@ function MismatchTab({
             {rows.length > 0 && (
               <tr className="total-row">
                 <td colSpan={4}>Total</td>
-                <td className="num">{fmt(rows.reduce((s, r) => s + r.plAmount, 0))}</td>
-                <td className="num">{fmt(rows.reduce((s, r) => s + r.mpr.grossAmount, 0))}</td>
-                <td className={`num ${diffClass(rows.reduce((s, r) => s + r._diff, 0))}`}>
-                  {signedFmt(rows.reduce((s, r) => s + r._diff, 0))}
-                </td>
+                <td className="num">{fmt(total.pos)}</td>
+                <td className="num">{fmt(total.bank)}</td>
+                <td className={`num ${diffClass(total.diff)}`}>{signedFmt(total.diff)}</td>
                 <td />
                 <td />
               </tr>
@@ -556,12 +499,14 @@ function MismatchTab({
 
 function PendingTab({
   rows,
+  totals,
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['pending'];
+  rows: MprSessionViewDTO['result']['pending'];
+  totals: Record<string, number>;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   const groups = new Map<string, typeof rows>();
   for (const r of rows) {
@@ -579,6 +524,7 @@ function PendingTab({
             key={acquirer}
             acquirer={acquirer}
             group={group}
+            total={totals[acquirer]}
             sessionId={sessionId}
             onResolved={onResolved}
           />
@@ -593,13 +539,15 @@ function PendingTab({
 function PendingGroupTable({
   acquirer,
   group,
+  total,
   sessionId,
   onResolved,
 }: {
   acquirer: string;
-  group: MprSessionDTO['result']['pending'];
+  group: MprSessionViewDTO['result']['pending'];
+  total: number | undefined;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   const { visible, sentinelRef } = useRevealOnScroll(group.length);
   const shown = group.slice(0, visible);
@@ -628,7 +576,7 @@ function PendingGroupTable({
               <td>{r.outlet || '—'}</td>
               <td>{r.store || '—'}</td>
               <td className="mono">{r._businessDate}</td>
-              <td className="text-tiny text-ink-3">{normDate(r.plDate) || '—'}</td>
+              <td className="text-tiny text-ink-3">{r._plDate || '—'}</td>
               <td className="num">{fmt(r.plAmount)}</td>
               <td>{r.l1Status || '—'}</td>
               <td className="text-tiny text-ink-3">{r.l1Remark || '—'}</td>
@@ -643,7 +591,7 @@ function PendingGroupTable({
           <LoadMoreSentinel sentinelRef={sentinelRef} cols={10} remaining={group.length - visible} />
           <tr className="total-row">
             <td colSpan={5}>Total</td>
-            <td className="num">{fmt(group.reduce((s, r) => s + r.plAmount, 0))}</td>
+            <td className="num">{fmt(total)}</td>
             <td />
             <td />
             <td />
@@ -662,9 +610,9 @@ function AmbiguousTab({
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['ambiguous'];
+  rows: MprSessionViewDTO['result']['ambiguous'];
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   return (
     <div className="panel">
@@ -712,12 +660,14 @@ function AmbiguousTab({
 
 function UnexpectedTab({
   rows,
+  totals,
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['unexpected'];
+  rows: MprSessionViewDTO['result']['unexpected'];
+  totals: Record<string, number>;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   const groups = new Map<string, typeof rows>();
   for (const r of rows) groups.set(r._source, [...(groups.get(r._source) ?? []), r]);
@@ -759,7 +709,7 @@ function UnexpectedTab({
                 ))}
                 <tr className="total-row">
                   <td colSpan={3}>Total</td>
-                  <td className="num">{fmt(group.reduce((s, r) => s + r.mprAmount, 0))}</td>
+                  <td className="num">{fmt(totals[source])}</td>
                   <td />
                   <td />
                 </tr>
@@ -775,7 +725,7 @@ function UnexpectedTab({
 // ── AMEX — reconciled vs not-reconciled, 4-way status ───────────────────
 
 const AMEX_STATUS: Record<
-  MprSessionDTO['result']['amexResults'][number]['_match'],
+  MprSessionViewDTO['result']['amexResults'][number]['_match'],
   { tag: string; label: string }
 > = {
   settled: { tag: 'tag-ok', label: '✓ Matched' },
@@ -787,23 +737,23 @@ const AMEX_STATUS: Record<
 
 function AmexTab({
   rows,
+  count,
+  tab,
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['amexResults'];
+  rows: MprSessionViewDTO['result']['amexResults'];
+  count: Count;
+  tab: MprSessionViewDTO['tiles']['amexTab'];
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
-  // Same rule as the AMEX tile (dayTiles): a closed row — settled by AMEX or resolved by an admin — is reconciled.
-  const reconciled = rows.filter((r) => r.status === 'closed');
+  // Counts and totals are the server's, from the AMEX tile's own count. A payout with no POS sale is outside the tile, so it's listed on its own.
   const open = rows.filter((r) => r.status !== 'closed');
-  const mismatch = open.filter((r) => r._match === 'mismatch');
-  const pending = open.filter((r) => r._match === 'pending');
+  const notReconciled = open.filter((r) => r._match !== 'unexpected');
   const unexpected = open.filter((r) => r._match === 'unexpected');
-  const ambiguous = open.filter((r) => r._match === 'ambiguous');
-  const notReconciled = [...mismatch, ...pending, ...unexpected, ...ambiguous];
 
-  const table = (group: typeof rows) => (
+  const table = (group: typeof rows, total: MoneyTotal) => (
     <table className="data-table">
       <thead>
         <tr>
@@ -850,33 +800,34 @@ function AmexTab({
             );
           })
         )}
-        {group.length > 0 && (() => {
-          const l1Sum = group.reduce((s, r) => s + (r.l1Amount || 0), 0);
-          const mprSum = group.reduce((s, r) => s + (r.mprRow?.amount || 0), 0);
-          const totalDiff = l1Sum - mprSum;
-          return (
-            <tr className="total-row">
-              <td colSpan={3}>Total</td>
-              <td className="num">{fmt(l1Sum)}</td>
-              <td className="num">{fmt(mprSum)}</td>
-              <td className={`num ${diffClass(totalDiff)}`}>{signedFmt(totalDiff)}</td>
-              <td colSpan={3} />
-            </tr>
-          );
-        })()}
+        {group.length > 0 && (
+          <tr className="total-row">
+            <td colSpan={3}>Total</td>
+            <td className="num">{fmt(total.pos)}</td>
+            <td className="num">{fmt(total.bank)}</td>
+            {/* The sum of the row diffs above — a row with no diff adds nothing. */}
+            <td className={`num ${diffClass(total.diff)}`}>{signedFmt(total.diff)}</td>
+            <td colSpan={3} />
+          </tr>
+        )}
       </tbody>
     </table>
   );
 
   return (
     <div className="panel">
-      <PanelSection title={`Reconciled (${reconciled.length})`}>{null}</PanelSection>
-      <PanelSection title={`Not reconciled (${notReconciled.length})`}>
+      <PanelSection title={`Reconciled (${count.done})`}>{null}</PanelSection>
+      <PanelSection title={`Not reconciled (${tab.open.count})`}>
         <p className="text-tiny text-ink-3 mb-2">
-          {mismatch.length} mismatch · {pending.length} pending · {unexpected.length} unexpected · {ambiguous.length} ambiguous
+          {tab.open.mismatch} mismatch · {tab.open.pending} pending · {tab.open.ambiguous} ambiguous
         </p>
-        {table(notReconciled)}
+        {table(notReconciled, tab.open.total)}
       </PanelSection>
+      {tab.unexpected.count > 0 && (
+        <PanelSection title={`Unexpected (${tab.unexpected.count}) — AMEX payouts with no POS sale, not counted in the AMEX tile`}>
+          {table(unexpected, tab.unexpected.total)}
+        </PanelSection>
+      )}
     </div>
   );
 }
@@ -884,7 +835,7 @@ function AmexTab({
 // ── HDFC Static UPI — settled / partial / mismatch / pending, each with its
 //    own legacy column set ───────────────────────────────────────────────
 
-type UpiRow = MprSessionDTO['result']['upiResults'][number];
+type UpiRow = MprSessionViewDTO['result']['upiResults'][number];
 
 function prRowsOf(r: UpiRow) {
   return Array.isArray(r.pr) ? r.pr : [r.pr];
@@ -908,9 +859,6 @@ function prDate(r: UpiRow): string {
   const first = prRowsOf(r)[0] as { date?: string } | undefined;
   return first?.date || '—';
 }
-function prTotal(r: UpiRow): number {
-  return prRowsOf(r).reduce((s, p) => s + ((p as { amount?: number })?.amount || 0), 0);
-}
 function prBusinessDate(r: UpiRow): string {
   const first = prRowsOf(r)[0] as { _businessDate?: string } | undefined;
   return first?._businessDate || '—';
@@ -929,12 +877,14 @@ function TimeDiffPill({ seconds }: { seconds: number }) {
 
 function SettledLikeTable({
   rows,
+  total,
   sessionId,
   onResolved,
 }: {
   rows: UpiRow[];
+  total: MoneyTotal | undefined;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   return (
     <table className="data-table">
@@ -962,7 +912,7 @@ function SettledLikeTable({
             <td className="mono">{prRRNs(r)}</td>
             <td className="text-tiny text-ink-3">{prDate(r)}</td>
             <td>{r._dateAdjusted ? <span className="tag tag-warn">+1 day</span> : '—'}</td>
-            <td className="num">{fmt(prTotal(r))}</td>
+            <td className="num">{fmt(r._posAmount)}</td>
             <td className="text-tiny text-ink-3">{r.mpr?.txnDateRaw || r.mpr?.txnDate || '—'}</td>
             <td className="num">{r.mpr ? fmt(r.mpr.grossAmount) : '—'}</td>
             <td>{r._timeDiffSec != null ? <TimeDiffPill seconds={r._timeDiffSec} /> : '—'}</td>
@@ -977,9 +927,9 @@ function SettledLikeTable({
         ))}
         <tr className="total-row">
           <td colSpan={5}>Total</td>
-          <td className="num">{fmt(rows.reduce((s, r) => s + prTotal(r), 0))}</td>
+          <td className="num">{fmt(total?.pos)}</td>
           <td />
-          <td className="num">{fmt(rows.reduce((s, r) => s + (r.mpr?.grossAmount || 0), 0))}</td>
+          <td className="num">{fmt(total?.bank)}</td>
           <td colSpan={4} />
         </tr>
       </tbody>
@@ -989,12 +939,14 @@ function SettledLikeTable({
 
 function UpiTab({
   rows,
+  totals,
   sessionId,
   onResolved,
 }: {
-  rows: MprSessionDTO['result']['upiResults'];
+  rows: MprSessionViewDTO['result']['upiResults'];
+  totals: Record<string, MoneyTotal>;
   sessionId: string;
-  onResolved: (updated: MprSessionDTO) => void;
+  onResolved: (updated: MprSessionViewDTO) => void;
 }) {
   const settled = rows.filter((r) => r._match === 'settled');
   const partial = rows.filter((r) => r._match === 'partial');
@@ -1013,7 +965,7 @@ function UpiTab({
     <div className="panel">
       {settled.length > 0 && (
         <PanelSection title={`✓ Settled — ${settled.length} row${settled.length > 1 ? 's' : ''}`}>
-          <SettledLikeTable rows={settled} sessionId={sessionId} onResolved={onResolved} />
+          <SettledLikeTable rows={settled} total={totals.settled} sessionId={sessionId} onResolved={onResolved} />
         </PanelSection>
       )}
 
@@ -1026,7 +978,7 @@ function UpiTab({
               but the invalid RRN(s) must be verified with HDFC.
             </span>
           </div>
-          <SettledLikeTable rows={partial} sessionId={sessionId} onResolved={onResolved} />
+          <SettledLikeTable rows={partial} total={totals.partial} sessionId={sessionId} onResolved={onResolved} />
         </PanelSection>
       )}
 
@@ -1054,7 +1006,7 @@ function UpiTab({
                     <td className="mono">{prOrderNos(r)}</td>
                     <td className="mono">{prRRNs(r)}</td>
                     <td className="text-tiny text-ink-3">{prDate(r)}</td>
-                    <td className="num">{fmt(prTotal(r))}</td>
+                    <td className="num">{fmt(r._posAmount)}</td>
                     <td className="num">{r.mpr ? fmt(r.mpr.grossAmount) : '—'}</td>
                     <td className={`num ${diffClass(r._diff)}`}>{d.text}</td>
                     <td>
@@ -1092,7 +1044,7 @@ function UpiTab({
                   <td className="text-tiny text-ink-3">{prBusinessDate(r)}</td>
                   <td className="text-tiny text-ink-3">{prDate(r)}</td>
                   <td className="text-tiny text-ink-3 italic">{r._gmNote || ''}</td>
-                  <td className="num">{fmt(prTotal(r))}</td>
+                  <td className="num">{fmt(r._posAmount)}</td>
                   <td>
                     <ResolveRow sessionId={r._storageSessionId ?? sessionId} row={r} onResolved={onResolved} />
                   </td>
@@ -1100,7 +1052,7 @@ function UpiTab({
               ))}
               <tr className="total-row">
                 <td colSpan={6}>Total</td>
-                <td className="num">{fmt(pending.reduce((s, r) => s + prTotal(r), 0))}</td>
+                <td className="num">{fmt(totals.pending?.pos)}</td>
                 <td />
               </tr>
             </tbody>

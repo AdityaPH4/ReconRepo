@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { amexSettledKeys } from '@toit/mpr-core';
-import { buildDaySession } from '../src/services/mprDayView.ts';
+import { amexSettledKeys, dayTiles, emptyCounter, type CounterBank } from '@toit/mpr-core';
+import { buildDaySession, dayCheck, mprSessionView, rangeStrip } from '../src/services/mprDayView.ts';
 import type { MprDayRows } from '../src/storage/types.ts';
 
 const meta = (id: string) => ({ id, createdAt: '', createdBy: '', jsonFiles: [], mprFiles: [], businessDates: [], outlets: [] }) as never;
@@ -91,5 +91,80 @@ describe('buildDaySession() — Bill on Hold cleared against an HDFC UPI stateme
   it('leaves other days and other outlets alone', () => {
     assert.equal(buildDaySession('2026-11-17', data([]), null, [boh]).result.upiResults.length, 0);
     assert.equal(buildDaySession('2026-11-16', data([]), 'BLRT', [boh]).result.upiResults.length, 0);
+  });
+});
+
+// The page used to add these up itself; now the server sends them already worked out (9 Dec one-calculation audit).
+describe('mprSessionView() — what the MPR screens get', () => {
+  it('labels each pending row with its bank tab and its POS date as YYYY-MM-DD, and each Static UPI row with its POS amount', () => {
+    const session = {
+      meta: meta('day:2026-12-04'),
+      result: {
+        settled: [], amountMismatch: [], ambiguous: [], unexpected: [], amexResults: [],
+        pending: [{ acquirer: 'KOTAKATOS', plAmount: 100, plDate: '04/12/2026 21:10', status: 'open' }, { acquirer: 'HDFC', plAmount: 50, plDate: '2026-12-04', status: 'open' }],
+        upiResults: [{ pr: [{ source: 'HDFC', orderNo: '1', amount: 100 }, { source: 'HDFC', orderNo: '2', amount: 50.5 }], mpr: null, _match: 'pending', _diff: null, status: 'open' }],
+      },
+    } as never;
+    const view = mprSessionView(session);
+    assert.deepEqual(view.result.pending.map((r) => [r._bank, r._plDate]), [['kotak', '2026-12-04'], ['hdfc_dynamic', '2026-12-04']]);
+    assert.equal(view.result.upiResults[0]!._posAmount, 150.5);
+    assert.deepEqual(view.tiles.banks.kotak, { done: 0, total: 1 });
+  });
+});
+
+describe('dayCheck() — the day view banner, per tile', () => {
+  const counters = (o: Partial<Record<CounterBank, Partial<ReturnType<typeof emptyCounter>>>>) =>
+    Object.fromEntries(['amex', 'kotak', 'pinelabs', 'hdfc_upi', 'hdfc_dynamic', 'hdfc_link', 'hdfc_static'].map((b) => [b, { ...emptyCounter(), ...o[b as CounterBank] }])) as Record<CounterBank, ReturnType<typeof emptyCounter>>;
+  const json = { amex: 0, kotak: 0, pinelabs: 0, hdfc_upi: 2, hdfc_dynamic: 1, hdfc_link: 0, hdfc_static: 1 };
+  const result = {
+    settled: [{ acquirer: 'HDFC UPI', status: 'closed' }, { acquirer: 'HDFC', status: 'closed' }],
+    amountMismatch: [],
+    pending: [{ acquirer: 'HDFC UPI', status: 'open' }],
+    amexResults: [], ambiguous: [], unexpected: [],
+    upiResults: [{ pr: { source: 'HDFC', orderNo: '9' }, _sourceSessionId: 's', status: 'closed' }],
+  };
+
+  it('HDFC day counter adds settled + resolved across the four HDFC families (a mismatch is not cleared) and agrees with the HDFC tile', () => {
+    const c = counters({ hdfc_upi: { total: 2, settled: 1, mismatch: 1 }, hdfc_dynamic: { total: 1, resolved: 1 }, hdfc_static: { total: 1, settled: 1 } });
+    const check = dayCheck(dayTiles(result), 1, json, c);
+    const hdfc = check.banks.find((b) => b.label === 'HDFC')!;
+    assert.deepEqual(hdfc, { label: 'HDFC', json: 4, tile: 4, done: 3, counter: { total: 4, cleared: 3 }, ok: true });
+    assert.equal(check.problem, null);
+  });
+
+  it('names the tile whose total differs from the saved JSON, and says the JSON has more', () => {
+    const check = dayCheck(dayTiles(result), 1, { ...json, hdfc_link: 1 }, undefined);
+    assert.equal(check.problem, 'json-more');
+    assert.deepEqual(check.banks.filter((b) => !b.ok).map((b) => [b.label, b.json, b.tile]), [['HDFC', 5, 4]]);
+  });
+
+  it('flags counters that disagree with the tiles, and counters that hold nothing yet', () => {
+    const behind = dayCheck(dayTiles(result), 1, json, counters({ hdfc_upi: { total: 2, settled: 1 }, hdfc_dynamic: { total: 1 }, hdfc_static: { total: 1, settled: 1 } }));
+    assert.equal(behind.problem, 'counters');
+    assert.deepEqual(behind.banks.filter((b) => !b.ok).map((b) => [b.label, b.counter, b.done]), [['HDFC', { total: 4, cleared: 2 }, 3]]);
+    const empty = dayCheck(dayTiles(result), 1, json, counters({}));
+    assert.equal(empty.problem, 'counters-empty');
+    assert.ok(empty.banks.every((b) => b.counter === null));
+  });
+});
+
+describe('rangeStrip() — the 30-day strip', () => {
+  const zeroCounts = () => Object.fromEntries(['amex', 'kotak', 'pinelabs', 'hdfc_upi', 'hdfc_dynamic', 'hdfc_link', 'hdfc_static'].map((b) => [b, { total: 0, cleared: 0 }])) as Record<CounterBank, { total: number; cleared: number }>;
+  const zeroOpen = () => ({ amex: 0, kotak: 0, pinelabs: 0, hdfc_upi: 0, hdfc_dynamic: 0, hdfc_link: 0, hdfc_static: 0 });
+
+  it('30-day strip HDFC cell is the server\'s four HDFC families added up, the same as the GM summary, with each column\'s 30-day Unexpected', () => {
+    const d1 = { date: '2026-12-04', counts: { ...zeroCounts(), hdfc_upi: { total: 3, cleared: 2 }, hdfc_static: { total: 2, cleared: 2 }, kotak: { total: 1, cleared: 0 } } };
+    const d2 = { date: '2026-12-03', counts: { ...zeroCounts(), hdfc_link: { total: 1, cleared: 1 } } };
+    const body = rangeStrip([d1, d2], [{ counts: { ...zeroOpen(), hdfc_upi: 2, hdfc_link: 1, amex: 4 } }, { counts: { ...zeroOpen(), hdfc_dynamic: 3 } }]);
+    assert.deepEqual(body.days[0]!.banks.hdfc, { total: 5, reconciled: 4 });
+    assert.deepEqual(body.days[0]!.banks.kotak, { total: 1, reconciled: 0 });
+    assert.deepEqual(body.days[0]!.unexpected, { amex: 4, hdfc: 3, pinelabs: 0, kotak: 0 });
+    assert.deepEqual(body.unexpected, { amex: 4, hdfc: 6, pinelabs: 0, kotak: 0 });
+  });
+
+  it('leaves Unexpected out when it could not be read', () => {
+    const body = rangeStrip([{ date: '2026-12-04', counts: zeroCounts() }], null);
+    assert.equal(body.unexpected, undefined);
+    assert.equal(body.days[0]!.unexpected, undefined);
   });
 });

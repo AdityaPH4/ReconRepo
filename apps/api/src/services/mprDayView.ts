@@ -1,11 +1,27 @@
 /**
  * The pooled "one business date" view of MPR results — one row per real
  * transaction, however many stored ingest runs re-listed it. Used by the day
- * routes and by the counter rebuild script.
+ * routes and by the counter rebuild script. Also everything else the MPR
+ * screens show, worked out here so the page only displays it: the tile
+ * numbers and list totals, the day's self-check, and the 30-day strip.
  */
 
-import type { MprRowClosureDTO, MprSessionDTO } from '@toit/contracts';
-import { isAmexBankRowSettled, normDate } from '@toit/mpr-core';
+import type { GmMprDaySummaryDTO, MprDayCheckDTO, MprRangeCountersDTO, MprRowClosureDTO, MprSessionDTO, MprSessionViewDTO } from '@toit/contracts';
+import {
+  HDFC_TILE_BANKS,
+  bankFamily,
+  clearedOf,
+  dayTiles,
+  isAmexBankRowSettled,
+  normDate,
+  sumByTile,
+  TILE_BANKS,
+  upiPosAmount,
+  type BankCounter,
+  type CounterBank,
+  type DayTiles,
+  type TileBank,
+} from '@toit/mpr-core';
 import type { BohClearedUpi, MprDayRows } from '../storage/types.js';
 
 type Candidate<T> = { row: T; tag: string; rank: number; run: number };
@@ -225,4 +241,80 @@ export function dayRowsFromRuns(runs: MprSessionDTO[], dates: Set<string>): MprD
     for (const row of r.upiResults) if (row._businessDate && dates.has(row._businessDate)) rows.push({ runId, bucket: 'upiResults', row });
   }
   return { runs: runs.map((s) => ({ id: s.meta.id, meta: s.meta })), rows, bankRows: [], settledKeys: new Set() };
+}
+
+/** A session as the MPR screens get it: its numbers (mpr-core `dayTiles`) and the labels the page groups and shows rows by. */
+export function mprSessionView(session: MprSessionDTO): MprSessionViewDTO {
+  const { result } = session;
+  return {
+    ...session,
+    result: {
+      ...result,
+      pending: result.pending.map((r) => ({ ...r, _bank: bankFamily(r.acquirer), _plDate: normDate(r.plDate) })),
+      upiResults: result.upiResults.map((r) => ({ ...r, _posAmount: upiPosAmount(r) })),
+    },
+    tiles: dayTiles(result),
+  };
+}
+
+const CHECK_TILES = [['AMEX', 'amex'], ['HDFC', 'hdfc'], ['Pinelabs', 'pinelabs'], ['Kotak', 'kotak']] as const;
+
+/**
+ * The day view's self-check, per bank tile: its total against the rows the day's saved POS JSON holds (`json`, per
+ * family), and its reconciled/total against the day's running counters. `counters` is undefined when they can't be read.
+ */
+export function dayCheck(tiles: DayTiles, sessions: number, json: Record<TileBank, number>, counters?: Record<TileBank, BankCounter>): MprDayCheckDTO {
+  const fromJson = sumByTile((b) => json[b]);
+  const total = sumByTile((b) => tiles.banks[b].total);
+  const done = sumByTile((b) => tiles.banks[b].done);
+  // Counters that hold nothing for the day haven't been built for it yet.
+  const built = !!counters && TILE_BANKS.some((b) => counters[b].total > 0);
+  const counterTotal = sumByTile((b) => counters?.[b].total ?? 0);
+  const counterCleared = sumByTile((b) => (counters ? clearedOf(counters[b]) : 0));
+  const banks = CHECK_TILES.map(([label, t]) => ({
+    label,
+    json: fromJson[t],
+    tile: total[t],
+    done: done[t],
+    counter: built ? { total: counterTotal[t], cleared: counterCleared[t] } : null,
+  }));
+  type Bank = (typeof banks)[number];
+  const jsonOff = (b: Bank) => b.json !== b.tile;
+  const counterOff = (b: Bank) => !!b.counter && (b.counter.total !== b.tile || b.counter.cleared !== b.done);
+  const problem: MprDayCheckDTO['problem'] = banks.some(jsonOff)
+    ? banks.some((b) => b.json > b.tile) ? 'json-more' : 'tiles-more'
+    : banks.some(counterOff) ? 'counters'
+    : counters && !built && banks.some((b) => b.tile > 0) ? 'counters-empty'
+    : null;
+  const off = problem === 'counters' ? counterOff : problem === 'counters-empty' ? () => false : jsonOff;
+  return { sessions, problem, banks: banks.map((b) => ({ ...b, ok: !off(b) })) };
+}
+
+/** Folds the 7 counter families down to the day view's own 4 tiles (AMEX/HDFC/Pinelabs/Kotak) — HDFC's 4 sub-families summed into one. */
+export function consolidateBanks(counts: Record<CounterBank, { total: number; cleared: number }>): GmMprDaySummaryDTO['banks'] {
+  const hdfc = HDFC_TILE_BANKS.reduce(
+    (acc, b) => ({ total: acc.total + counts[b].total, reconciled: acc.reconciled + counts[b].cleared }),
+    { total: 0, reconciled: 0 },
+  );
+  return {
+    amex: { total: counts.amex.total, reconciled: counts.amex.cleared },
+    kotak: { total: counts.kotak.total, reconciled: counts.kotak.cleared },
+    pinelabs: { total: counts.pinelabs.total, reconciled: counts.pinelabs.cleared },
+    hdfc,
+  };
+}
+
+/** The 30-day strip: each day's cleared/total per tile (the GM summary's own fold), and the open Unexpected per tile, per day and over the 30 days. */
+export function rangeStrip(
+  days: ReadonlyArray<{ date: string; counts: Record<CounterBank, { total: number; cleared: number }> }>,
+  unexpected: ReadonlyArray<{ counts: Record<CounterBank, number> }> | null,
+): MprRangeCountersDTO {
+  return {
+    days: days.map((d, i) => ({
+      date: d.date,
+      banks: consolidateBanks(d.counts),
+      ...(unexpected && { unexpected: sumByTile((b) => unexpected[i]!.counts[b]) }),
+    })),
+    ...(unexpected && { unexpected: sumByTile((b) => unexpected.reduce((n, u) => n + u.counts[b], 0)) }),
+  };
 }

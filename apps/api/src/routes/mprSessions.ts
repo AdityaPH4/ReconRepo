@@ -16,15 +16,12 @@ import type { CounterBank } from '@toit/mpr-core';
 import type {
   AddMprRowCommentRequest,
   CloseMprRowRequest,
-  GmMprDaySummaryDTO,
   GmMprStatusDTO,
   MprOpenBucket,
-  MprDayCountersDTO,
-  MprRangeCountersDTO,
   MprRowClosureDTO,
   MprRowCommentDTO,
   MprSessionDTO,
-  MprSnapshotCountsDTO,
+  MprSessionViewDTO,
 } from '@toit/contracts';
 import { todayIsoIST } from '@toit/recon-core';
 import { Router, type Response } from 'express';
@@ -33,7 +30,7 @@ import { config } from '../config.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { BadMprRequestError, enrichMprMatchResult, runMprReconciliation } from '../services/mprService.js';
 import { openBankCounts, recordResolvedRow } from '../services/mprCounterService.js';
-import { buildDaySession } from '../services/mprDayView.js';
+import { buildDaySession, consolidateBanks, dayCheck, mprSessionView, rangeStrip } from '../services/mprDayView.js';
 import { getMprCounterStore, getMprSessionStore, getSessionStore } from '../storage/index.js';
 import type { MprDayRows } from '../storage/types.js';
 
@@ -51,8 +48,9 @@ const LAMBDA_REPLY_BYTES = 6 * 1024 * 1024;
 
 // shortcut: a run too big to send back gets just the changed row (the day views ignore this reply and reload); goes away with the per-transaction table.
 function replyWithRowChange(res: Response, session: MprSessionDTO, bucket: MprOpenBucket, row: MprRowClosureDTO): void {
-  const fits = Buffer.byteLength(JSON.stringify(JSON.stringify(session))) + 8192 <= LAMBDA_REPLY_BYTES;
-  res.json(fits ? session : { sessionId: session.meta.id, bucket, row });
+  const view = mprSessionView(session);
+  const fits = Buffer.byteLength(JSON.stringify(JSON.stringify(view))) + 8192 <= LAMBDA_REPLY_BYTES;
+  res.json(fits ? view : { sessionId: session.meta.id, bucket, row });
 }
 
 // MPR reconciliation is a bulk operation by nature — a single run commonly
@@ -167,15 +165,11 @@ mprSessionsRouter.get('/range-counters', requireAdmin, async (req, res, next) =>
       }),
       bohClearedPerDay(dates, outlet),
     ]);
-    const days = byBank.map((d) => withBohCleared(d, bohPerDay.get(d.date) ?? 0));
-    const body: MprRangeCountersDTO = { days: days.map((d, i) => (unexpected ? { ...d, unexpected: unexpected[i]!.counts } : d)) };
-    res.json(body);
+    res.json(rangeStrip(byBank.map((d) => withBohCleared(d, bohPerDay.get(d.date) ?? 0)), unexpected));
   } catch (err) {
     next(err);
   }
 });
-
-const HDFC_COUNTER_BANKS = ['hdfc_upi', 'hdfc_dynamic', 'hdfc_link', 'hdfc_static'] as const;
 
 /** Bill on Hold Cleared Static UPI payments per business date: the day view lists each as a settled row, so the counters count them too. */
 async function bohClearedPerDay(dates: string[], outlet: string | null): Promise<Map<string, number>> {
@@ -188,20 +182,6 @@ function withBohCleared<T extends { counts: Record<CounterBank, { total: number;
   if (!n) return day;
   const s = day.counts.hdfc_static;
   return { ...day, counts: { ...day.counts, hdfc_static: { total: s.total + n, cleared: s.cleared + n } } };
-}
-
-/** Folds the 7 counter families down to the day-drill-down's own 4 tiles (AMEX/HDFC/Pinelabs/Kotak) — HDFC's 4 sub-families summed into one. */
-function consolidateBanks(counts: Record<CounterBank, { total: number; cleared: number }>): GmMprDaySummaryDTO['banks'] {
-  const hdfc = HDFC_COUNTER_BANKS.reduce(
-    (acc, b) => ({ total: acc.total + counts[b].total, reconciled: acc.reconciled + counts[b].cleared }),
-    { total: 0, reconciled: 0 },
-  );
-  return {
-    amex: { total: counts.amex.total, reconciled: counts.amex.cleared },
-    kotak: { total: counts.kotak.total, reconciled: counts.kotak.cleared },
-    pinelabs: { total: counts.pinelabs.total, reconciled: counts.pinelabs.cleared },
-    hdfc,
-  };
 }
 
 function emptyBankCounts(): Record<CounterBank, { total: number; cleared: number }> {
@@ -263,7 +243,7 @@ mprSessionsRouter.get('/gm-status', async (req, res, next) => {
 });
 
 /** Bank-only rows carry no outlet, so they're only fetched for the all-outlets view. */
-async function loadDay(date: string, outlet: string | null): Promise<MprSessionDTO> {
+async function loadDay(date: string, outlet: string | null): Promise<MprSessionViewDTO> {
   const [data, snapshot, bohCleared, bohUpi] = await Promise.all([
     getMprSessionStore().listDayRows([date], !outlet),
     getSessionStore().snapshotCountsForDay(date, outlet),
@@ -273,20 +253,21 @@ async function loadDay(date: string, outlet: string | null): Promise<MprSessionD
   // A bank payment whose RRN a GM recorded clearing a Bill on Hold is accounted for — not Unexpected or Ambiguous.
   for (const rrn of bohCleared) data.settledKeys.add(rrn);
   // Bill on Hold Cleared Static UPI payments are listed as settled rows (see `buildDaySession`), so every count includes them.
-  const counts: MprSnapshotCountsDTO['counts'] = { amex: 0, kotak: 0, pinelabs: 0, hdfc_upi: 0, hdfc_dynamic: 0, hdfc_link: 0, hdfc_static: snapshot.staticUpiOrders + bohUpi.length };
+  const counts: Record<CounterBank, number> = { amex: 0, kotak: 0, pinelabs: 0, hdfc_upi: 0, hdfc_dynamic: 0, hdfc_link: 0, hdfc_static: snapshot.staticUpiOrders + bohUpi.length };
   for (const [acquirer, n] of Object.entries(snapshot.byAcquirer)) counts[bankFamily(acquirer)] += n;
   // The day's running counters. They only ever add to the page — if the tables aren't there yet or the read fails, the page still renders from the rows.
-  const dayCounters: MprDayCountersDTO | undefined = await getMprCounterStore()
+  const dayCounters = await getMprCounterStore()
     .dayCounters(date, outlet)
     .then((counts) => {
       const s = counts.hdfc_static;
-      return { counts: { ...counts, hdfc_static: { ...s, total: s.total + bohUpi.length, settled: s.settled + bohUpi.length } } };
+      return { ...counts, hdfc_static: { ...s, total: s.total + bohUpi.length, settled: s.settled + bohUpi.length } };
     })
     .catch((err) => {
       console.error('[mpr-counters] day counters unavailable:', err);
       return undefined;
     });
-  return { ...buildDaySession(date, data, outlet, bohUpi), snapshotCounts: { sessions: snapshot.sessions, counts }, dayCounters };
+  const view = mprSessionView(buildDaySession(date, data, outlet, bohUpi));
+  return { ...view, check: dayCheck(view.tiles, snapshot.sessions, counts, dayCounters) };
 }
 
 // Registered before GET /:id, same reason as /open-rows above.
@@ -353,7 +334,7 @@ mprSessionsRouter.get('/:id', async (req, res, next) => {
       res.status(404).json({ error: 'MPR session not found' });
       return;
     }
-    res.json(session);
+    res.json(mprSessionView(session));
   } catch (err) {
     next(err);
   }
