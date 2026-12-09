@@ -85,6 +85,7 @@ export function collectExplained(
   } as const;
 
   const out: ExplainedItem[] = [];
+  const countedRows = new Set<string>();
   for (const e of entries) {
     let diff: number;
     let label: string;
@@ -102,6 +103,10 @@ export function collectExplained(
         if (e.unusedCoverForEntryId) continue;
         const item = e.targetKey === null ? undefined : byKeyBySource[e.source].get(e.targetKey);
         if (!item || !item.appearsInExplanation) continue;
+        // A row's diff is explained once, even if two remarks were saved on it (PUNT 7 Dec) — the first is the one the row shows.
+        const rowKey = `${e.source}|${e.targetKey}`;
+        if (countedRows.has(rowKey)) continue;
+        countedRows.add(rowKey);
         diff = item.diff;
         label = item.label;
         orderNo = item.orderNo;

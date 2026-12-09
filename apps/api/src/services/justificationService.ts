@@ -35,6 +35,7 @@ import {
   buildHdfcUpiItems,
   buildPinelabsItems,
   canSubmit,
+  collectExplained,
   isAdvanceClosed,
   isAdvanceExhausted,
   isSquareOffGroupKey,
@@ -201,6 +202,13 @@ export function buildAllItems(session: SessionDTO): ResolvableItem[] {
   ];
 }
 
+/** One remark per row: a screen that hadn't caught up (PUNT 7 Dec) added a second one, which counted the row twice. */
+function assertNoRemarkYet(state: JustificationState, source: string, targetKey: string | null): void {
+  if (targetKey !== null && state.entries.some((e) => e.source === source && e.targetKey === targetKey)) {
+    throw new JustificationError('This row already has a remark. Refresh the page to see it.');
+  }
+}
+
 /**
  * A row-level entry whose `targetKey` is a square-off group key is a
  * *residual* explanation — unlike a normal row entry (where `collectExplained`
@@ -280,6 +288,8 @@ export function addEntry(
     const problem = angelTreeCardsError(req.amount, req.angelTreeCards);
     if (problem) throw new JustificationError(problem);
   }
+
+  assertNoRemarkYet(state, req.source, req.targetKey ?? null);
 
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, req.direction, req.amount, allItems);
 
@@ -465,6 +475,8 @@ export function recordAdvance(
     }
   }
 
+  assertNoRemarkYet(state, req.source, req.targetKey ?? null);
+
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'excess', req.amount, ctx.allItems);
 
   const advance: Advance = {
@@ -564,6 +576,8 @@ export function applyAdvance(
     );
   }
   const unused = surplus >= AMOUNT_EPSILON ? Math.min(surplus, coverBalance) : 0;
+
+  assertNoRemarkYet(state, req.source, req.targetKey ?? null);
 
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'shortage', totalAmount - unused, ctx.allItems);
 
@@ -678,6 +692,7 @@ export function clearBoh(
   const amount = bill.amount;
   // Clearing is always full (see below), so the group-residual check runs
   // against the bill's own full amount.
+  assertNoRemarkYet(state, req.source, req.targetKey ?? null);
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'excess', amount, ctx.allItems);
   const rrn = needsRrn ? req.rrn! : null;
   const mprDate = needsMprDate ? req.mprDate! : null;
@@ -735,6 +750,8 @@ export function recordTds(
   if (!req.clientName.trim()) throw new JustificationError('Client name is required.');
   if (!(req.amount > 0)) throw new JustificationError('Amount must be greater than zero.');
 
+  assertNoRemarkYet(state, req.source, req.targetKey ?? null);
+
   assertResolvesSquareOffGroup(state, req.targetKey ?? null, 'shortage', req.amount, ctx.allItems);
 
   const tds: TdsEntry = {
@@ -775,6 +792,25 @@ export function recordTds(
 }
 
 // ── Submit gate ──────────────────────────────────────────────────────────
+
+/** What counts as explained — the exact list `canSubmit` judges the day on, so the screen can list it entry for entry. */
+function explainedEntries(session: SessionDTO) {
+  const r = session.result as unknown as {
+    pinelabs: PinelabsResult;
+    upiHdfc: MatchResult<HdfcStatementRow> | null;
+    linkStmt: MatchResult<PaymentLinkRow> | null;
+    digitoryStmt?: MatchResult<PRRow> | null;
+  };
+  const { entries, squareOff } = session.justification;
+  return collectExplained(
+    entries,
+    buildPinelabsItems(r.pinelabs),
+    buildHdfcUpiItems(r.upiHdfc),
+    buildHdfcLinkItems(r.linkStmt),
+    squareOff,
+    buildDigitoryItems(r.digitoryStmt ?? null),
+  );
+}
 
 export function computeSubmitGate(session: SessionDTO): SubmitGateDTO {
   const pinelabs = session.result.pinelabs as unknown as PinelabsResult;
@@ -821,13 +857,9 @@ function addDays(isoDate: string, days: number): string {
 
 // ── FRS "Explanation of Excess/Shortage" — the rich, display-only view ────
 //
-// Ported from legacy's `collectExplained` (reconciliation (68).html
-// 3570–3646), which is richer than recon-core's `collectExplained` (label,
-// order no, RRN, both-side amounts) — that one exists purely to compute the
-// residual number, this one is for showing the operator *why*. Unlike
-// legacy, this also walks HDFC-UPI transaction-level entries, matching the
-// same canonical-everywhere principle the submit gate already follows — see
-// the plan's "one canonical completeness/residual calculation" decision.
+// The entries listed and their amounts are recon-core's `collectExplained` — the same list `canSubmit` and the
+// snapshot use — so "Explained excess/shortage" and "Net unexplained" can never disagree (PUNT 7 Dec). This file
+// only adds how each row looks: payment name, order no, RRN, both sides' amounts.
 
 function targetKeyForPinelabs(bucket: 'onlyPOS' | 'onlyTerm' | 'mismatch', x: Record<string, unknown>): string {
   if (bucket === 'onlyPOS') {
@@ -880,141 +912,104 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
     linkStmt: StmtBuckets | null;
     digitoryStmt?: StmtBuckets | null;
   };
-  const entryByKey = (source: string) => {
-    const map = new Map<string, (typeof session.justification.entries)[number]>();
-    for (const e of session.justification.entries) {
-      // The automatic Unused Cover Charge rides with its Advance Applied on the same row — the row is listed under the latter.
-      if (e.source === source && e.targetKey !== null && !e.unusedCoverForEntryId) map.set(e.targetKey, e);
-    }
-    return map;
+  // How each row looks on screen, by `${source}|${targetKey}`. Which entries count, and for how much, comes from
+  // `collectExplained` below — the same list the submit gate and the snapshot use — so the tiles always add up.
+  type Look = Omit<ExplainedItemDTO, 'remark' | 'diff'>;
+  const looks = new Map<string, Look>();
+  const put = (source: string, key: string, look: Look) => {
+    if (!looks.has(`${source}|${key}`)) looks.set(`${source}|${key}`, look);
   };
 
-  const items: ExplainedItemDTO[] = [];
-
-  const plEntries = entryByKey('pinelabs');
   const p = result.pinelabs;
   p.onlyPOS.forEach((x) => {
-    const e = plEntries.get(targetKeyForPinelabs('onlyPOS', x));
-    if (!e) return;
     const amount = (x.amount as number) || 0;
-    items.push({
+    put('pinelabs', targetKeyForPinelabs('onlyPOS', x), {
       source: 'Only in POS',
-      remark: e.remark,
       label: (x.paymentName as string) || '',
       orderNo: ((x.orders as string[]) || [x.orderNo as string]).filter(Boolean).join(', '),
       rrn: (x.rrn as string) || '',
       plAmt: 0,
       prAmt: amount,
-      diff: -amount,
     });
   });
   p.onlyTerm.forEach((x) => {
-    const e = plEntries.get(targetKeyForPinelabs('onlyTerm', x));
-    if (!e) return;
     const amount = (x.amount as number) || 0;
-    items.push({
+    put('pinelabs', targetKeyForPinelabs('onlyTerm', x), {
       source: 'Only in Pinelabs',
-      remark: e.remark,
       label: (x.acquirer as string) || '',
       orderNo: '',
       rrn: (x.rrn as string) || '',
       plAmt: amount,
       prAmt: 0,
-      diff: amount,
     });
   });
   p.reconRows
-    .filter((x) => Math.abs(x.diff) > 0.5 && !x.squaredOff)
+    .filter((x) => Math.abs(x.diff) > 0.5)
     .forEach((x) => {
-      const e = plEntries.get(x.rrn);
-      if (!e) return;
-      items.push({
+      put('pinelabs', x.rrn, {
         source: 'Amount mismatch',
-        remark: e.remark,
         label: x.pr?.paymentName || '',
         orderNo: (x.orders || [x.pr?.orderNo]).filter(Boolean).join(', '),
         rrn: x.rrn,
         plAmt: x.plAmt,
         prAmt: x.prAmt,
-        diff: x.diff,
       });
     });
   p.amexDup.forEach((x) => {
-    const e = plEntries.get(`amexdup-${x.pr.orderNo}`);
-    if (!e) return;
-    items.push({
+    put('pinelabs', `amexdup-${x.pr.orderNo}`, {
       source: 'AMEX dup — POS',
-      remark: e.remark,
       label: 'AMEX',
       orderNo: x.pr.orderNo || '',
       rrn: '',
       plAmt: 0,
       prAmt: x.pr.amount,
-      diff: -(x.pr.amount || 0),
     });
   });
   p.amexDupTerm.forEach((x, i) => {
-    const e = plEntries.get(`amexdupterm-${i}-${x.amount}`);
-    if (!e) return;
-    items.push({
+    put('pinelabs', `amexdupterm-${i}-${x.amount}`, {
       source: 'AMEX dup — terminal',
-      remark: e.remark,
       label: 'AMEX',
       orderNo: '',
       rrn: x.rrn || '',
       plAmt: x.amount,
       prAmt: 0,
-      diff: x.amount || 0,
     });
   });
 
   if (result.upiHdfc) {
-    const hdfcEntries = entryByKey('upi_hdfc');
     const u = result.upiHdfc;
     u.onlyPOS.forEach((x) => {
-      const e = hdfcEntries.get(targetKeyForUpiHdfc('onlyPOS', x));
-      if (!e) return;
       const amount = (x.amount as number) || 0;
-      items.push({
+      put('upi_hdfc', targetKeyForUpiHdfc('onlyPOS', x), {
         source: 'HDFC Static UPI — only in POS',
-        remark: e.remark,
         label: (x.paymentName as string) || '',
         orderNo: ((x.orders as string[]) || [x.orderNo as string]).filter(Boolean).join(', '),
         rrn: (x.rrn as string) || '',
         plAmt: 0,
         prAmt: amount,
-        diff: -amount,
       });
     });
     u.onlyTerm.forEach((x) => {
-      const e = hdfcEntries.get(targetKeyForUpiHdfc('onlyTerm', x));
-      if (!e) return;
       const amount = (x.amount as number) || 0;
-      items.push({
+      put('upi_hdfc', targetKeyForUpiHdfc('onlyTerm', x), {
         source: 'HDFC Static UPI — only in statement',
-        remark: e.remark,
         label: (x.payer as string) || '',
         orderNo: '',
         rrn: (x.rrn as string) || '',
         plAmt: amount,
         prAmt: 0,
-        diff: amount,
       });
     });
     u.reconRows
       .filter((x) => Math.abs(x.diff) > 0.5)
       .forEach((x) => {
-        const e = hdfcEntries.get(`umm-${x.rrn}`);
-        if (!e) return;
-        items.push({
+        put('upi_hdfc', `umm-${x.rrn}`, {
           source: 'HDFC Static UPI — amount mismatch',
-          remark: e.remark,
           label: x.pr?.paymentName || '',
           orderNo: (x.orders || [x.pr?.orderNo]).filter(Boolean).join(', '),
           rrn: x.rrn,
           plAmt: x.plAmt,
           prAmt: x.prAmt,
-          diff: x.diff,
         });
       });
   }
@@ -1025,113 +1020,50 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
   ] as const;
   for (const { stmt: l, source, k, name, other } of stmtSources) {
     if (!l) continue;
-    const linkEntries = entryByKey(source);
     l.onlyPOS.forEach((x) => {
-      const e = linkEntries.get(targetKeyForStmt(k, 'onlyPOS', x));
-      if (!e) return;
       const amount = (x.amount as number) || 0;
-      items.push({
+      put(source, targetKeyForStmt(k, 'onlyPOS', x), {
         source: `${name} — only in POS`,
-        remark: e.remark,
         label: (x.paymentName as string) || '',
         orderNo: ((x.orders as string[]) || [x.orderNo as string]).filter(Boolean).join(', '),
         rrn: (x.rrn as string) || '',
         plAmt: 0,
         prAmt: amount,
-        diff: -amount,
       });
     });
     l.onlyTerm.forEach((x) => {
-      const e = linkEntries.get(targetKeyForStmt(k, 'onlyTerm', x));
-      if (!e) return;
       const amount = (x.amount as number) || 0;
-      items.push({
+      put(source, targetKeyForStmt(k, 'onlyTerm', x), {
         source: `${name} — only in ${other}`,
-        remark: e.remark,
         label: '',
         orderNo: '',
         rrn: (x.rrn as string) || '',
         plAmt: amount,
         prAmt: 0,
-        diff: amount,
       });
     });
     l.reconRows
       .filter((x) => Math.abs(x.diff) > 0.5)
       .forEach((x) => {
-        const e = linkEntries.get(targetKeyForStmt(k, 'mismatch', x));
-        if (!e) return;
-        items.push({
+        put(source, targetKeyForStmt(k, 'mismatch', x), {
           source: `${name} — amount mismatch`,
-          remark: e.remark,
           label: x.pr?.paymentName || '',
           orderNo: (x.orders || [x.pr?.orderNo]).filter(Boolean).join(', '),
           rrn: x.rrn,
           plAmt: x.plAmt,
           prAmt: x.prAmt,
-          diff: x.diff,
         });
       });
   }
 
-  // A square-off pairing that doesn't net to zero on its own, explained by
-  // one remark attached to the group rather than either member row — mirrors
-  // `collectExplained`'s own group-residual branch (recon-core's canonical
-  // version, used at submit time) so the live pre-submit view here can never
-  // disagree with what the submit gate actually decides.
-  const allItems = buildAllItems(session);
-  const squareOffResidualLabel: Record<string, string> = {
-    pinelabs: 'Pinelabs — square-off residual',
-    upi_hdfc: 'HDFC Static UPI — square-off residual',
-    hdfc_link_stmt: 'HDFC Link — square-off residual',
-    digitory_stmt: 'Digitory — square-off residual',
-  };
-  for (const source of ['pinelabs', 'upi_hdfc', 'hdfc_link_stmt', 'digitory_stmt'] as const) {
-    session.justification.entries
-      .filter((e) => e.source === source && e.targetKey !== null && isSquareOffGroupKey(e.targetKey))
-      .forEach((e) => {
-        const net = squareOffNetByGroupKey(session.justification.squareOff, e.targetKey!, allItems);
-        if (net === null) return; // stale group — excluded, never double-counted
-        const diff = e.direction === 'excess' ? e.amount : -e.amount;
-        items.push({
-          source: squareOffResidualLabel[source]!,
-          remark: e.remark,
-          label: e.description || e.remark,
-          orderNo: '',
-          rrn: e.rrn || '',
-          plAmt: e.direction === 'excess' ? e.amount : 0,
-          prAmt: e.direction === 'shortage' ? e.amount : 0,
-          diff,
-        });
-      });
-  }
-
-  const aggregateLabel: Record<string, string> = {
-    cash: 'Cash',
-    upi: 'HDFC/Kotak UPI',
-    bank: 'Bank Transfer',
-    hdfc_link: 'HDFC Link',
-    digitory: 'Digitory',
-  };
-  for (const source of ['cash', 'upi', 'bank', 'hdfc_link', 'digitory'] as const) {
-    session.justification.entries
-      .filter((e) => e.source === source && e.amount)
-      .forEach((e) => {
-        const diff = e.direction === 'excess' ? e.amount : -e.amount;
-        const label =
-          e.description || (e.billNo ? `Bill: ${e.billNo}${e.reason ? ` — ${e.reason}` : ''}` : '') || e.remark;
-        items.push({
-          source: aggregateLabel[source]!,
-          remark: e.remark,
-          label,
-          orderNo: '',
-          rrn: e.rrn || '',
-          plAmt: e.direction === 'excess' ? e.amount : 0,
-          prAmt: e.direction === 'shortage' ? e.amount : 0,
-          diff,
-        });
-      });
-  }
-
-  return items;
+  const entryById = new Map(session.justification.entries.map((e) => [e.id, e]));
+  return explainedEntries(session).map((x) => {
+    const signed = { plAmt: x.diff > 0 ? x.diff : 0, prAmt: x.diff < 0 ? -x.diff : 0, diff: x.diff };
+    const look = x.targetKey === null ? undefined : looks.get(`${x.source}|${x.targetKey}`);
+    if (look) return { ...look, remark: x.remark, diff: x.diff };
+    // Square-off residuals and the Cash/UPI/Bank/HDFC Link/Digitory tabs: `x.label` is already the tab's name.
+    const e = entryById.get(x.entryId);
+    const label = e?.description || (e?.billNo ? `Bill: ${e.billNo}${e.reason ? ` — ${e.reason}` : ''}` : '') || x.remark;
+    return { source: x.label, remark: x.remark, label, orderNo: x.orderNo, rrn: e?.rrn || x.rrn, ...signed };
+  });
 }
