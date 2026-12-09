@@ -10,6 +10,7 @@ import type { MprRowClosureDTO, MprSessionViewDTO } from '@toit/contracts';
 import { useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { addMprRowComment, closeMprRow, mprExportCsvUrl } from '@/lib/mprApi';
+import { diffTone } from '@toit/recon-core/display';
 import { EmptyRow, LoadMoreSentinel, PanelSection, diffClass, useRevealOnScroll } from '@/components/ui/table';
 
 type TabId = 'amex' | 'hdfc' | 'pinelabs' | 'kotak' | 'ambiguous';
@@ -93,16 +94,16 @@ function fmt(n: number | null | undefined): string {
 
 /** Mismatch-style diff cell: unsigned amount, direction by color only (legacy: `dc`/`+fmt(diff)` — no literal minus). */
 function signedFmt(n: number | null | undefined): string {
-  if (n == null || Number.isNaN(n)) return '—';
-  if (Math.abs(n) < 0.5) return '—';
-  return (n > 0 ? '+' : '') + fmt(n);
+  const tone = diffTone(n);
+  return tone === 'zero' ? '—' : (tone === 'excess' ? '+' : '') + fmt(n);
 }
 
 /** UPI/AMEX-style diff cell with ▲/▼ direction glyph + near-zero ✓ (legacy `amexRow`/UPI mismatch render). */
 function directionalFmt(n: number | null | undefined): { text: string; ok: boolean } {
   if (n == null || Number.isNaN(n)) return { text: '—', ok: false };
-  if (Math.abs(n) < 0.5) return { text: '✓', ok: true };
-  return { text: (n > 0 ? '▲ +' : '▼ ') + fmt(n), ok: false };
+  const tone = diffTone(n);
+  if (tone === 'zero') return { text: '✓', ok: true };
+  return { text: (tone === 'excess' ? '▲ +' : '▼ ') + fmt(n), ok: false };
 }
 
 function dateRangeLabel(dates: string[]): string {

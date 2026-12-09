@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AMOUNT_EPSILON } from '@toit/recon-core/display';
+import { diffTone, fmt } from '@toit/recon-core/display';
 
 /** A titled block inside a panel — panels stack several tables vertically. */
 export function PanelSection({
@@ -52,8 +52,9 @@ export function EmptyRow({
  * Legacy: `diffTag` (reconciliation (68).html line 1577).
  */
 export function DiffTag({ diff }: { diff: number }) {
-  if (diff > AMOUNT_EPSILON) return <span className="tag tag-excess">▲ Excess</span>;
-  if (diff < -AMOUNT_EPSILON) return <span className="tag tag-short">▼ Shortage</span>;
+  const tone = diffTone(diff);
+  if (tone === 'excess') return <span className="tag tag-excess">▲ Excess</span>;
+  if (tone === 'short') return <span className="tag tag-short">▼ Shortage</span>;
   return <span className="tag tag-neutral">—</span>;
 }
 
@@ -62,10 +63,14 @@ export function DiffTag({ diff }: { diff: number }) {
  * Legacy: `diffColor` (reconciliation (68).html line 1578).
  */
 export function diffClass(diff: number | null | undefined): string {
-  if (diff === null || diff === undefined || Number.isNaN(diff)) return 'diff-zero';
-  if (diff > AMOUNT_EPSILON) return 'diff-excess';
-  if (diff < -AMOUNT_EPSILON) return 'diff-short';
-  return 'diff-zero';
+  return { excess: 'diff-excess', short: 'diff-short', zero: 'diff-zero' }[diffTone(diff)];
+}
+
+/** A difference for a cell: '—' within the tolerance, else `+₹10.00` / `-₹10.00` — or, `unsigned`, `₹10.00` with colour alone showing a shortage. */
+export function fmtDiff(diff: number | null | undefined, unsigned = false): string {
+  const tone = diffTone(diff);
+  if (tone === 'zero') return '—';
+  return (tone === 'excess' ? '+' : '') + fmt(unsigned ? Math.abs(diff!) : diff);
 }
 
 /**

@@ -66,6 +66,8 @@ export interface RowPanel {
   openRows: number;
   /** Indexes into the result's `reconRows` that are reconciled (within tolerance, or squared off by the engine). */
   reconciledIdx: number[];
+  /** The Reconciled list's footer: how many rows and what each side adds up to (AMEX matches included for Pinelabs). */
+  reconciledTotals: { rows: number; pl: number; pr: number };
 }
 
 const sideOf = (n: number): RemarkSide => (n > AMOUNT_EPSILON ? 'excess' : n < -AMOUNT_EPSILON ? 'shortage' : 'both');
@@ -75,8 +77,10 @@ export function rowPanel(
   items: readonly ResolvableItem[],
   sourceEntries: readonly JustificationEntry[],
   squareOff: SquareOffMap,
-  reconRows: ReadonlyArray<{ diff: number; squaredOff?: boolean }>,
+  reconRows: ReadonlyArray<{ diff: number; squaredOff?: boolean; plAmt?: number | null; prAmt?: number | null }>,
   openRows: number,
+  /** Matches listed with the reconciled rows but kept apart in the result (Pinelabs' AMEX matches). */
+  extraReconciled: { rows: number; pl: number; pr: number } = { rows: 0, pl: 0, pr: 0 },
 ): RowPanel {
   const firstEntry = new Map<string, JustificationEntry>();
   for (const e of sourceEntries) if (e.targetKey !== null && !firstEntry.has(e.targetKey)) firstEntry.set(e.targetKey, e);
@@ -138,8 +142,13 @@ export function rowPanel(
   });
 
   const reconciledIdx: number[] = [];
+  const reconciledTotals = { ...extraReconciled };
   reconRows.forEach((x, i) => {
-    if (!isMaterial(x.diff) || x.squaredOff) reconciledIdx.push(i);
+    if (isMaterial(x.diff) && !x.squaredOff) return;
+    reconciledIdx.push(i);
+    reconciledTotals.rows += 1;
+    reconciledTotals.pl += x.plAmt ?? 0;
+    reconciledTotals.pr += x.prAmt ?? 0;
   });
-  return { rows, openRows, reconciledIdx };
+  return { rows, openRows, reconciledIdx, reconciledTotals };
 }

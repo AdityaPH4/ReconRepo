@@ -19,9 +19,10 @@
 
 import { useState } from 'react';
 import type { ExplanationGroupDTO, FrsRowDTO, PinelabsBreakdownDTO, SessionDTO } from '@toit/contracts';
-import { AMOUNT_EPSILON, SUBMISSION_MODULE_LABELS, fmt } from '@toit/recon-core/display';
+import { SUBMISSION_MODULE_LABELS, diffTone, fmt } from '@toit/recon-core/display';
 import { reportUrl, snapshotUrl } from '@/lib/api';
 import { PartialSubmitModal } from './justification/PartialSubmitModal';
+import { fmtDiff } from './ui/table';
 
 export function FinalReconSummary({
   session,
@@ -184,11 +185,9 @@ function MethodBreakdown({ frs, hasSummary }: { frs: SessionDTO['frs']; hasSumma
               <td className="num" colSpan={2}>
                 {fmt(frs.grandSum)}
               </td>
-              <td className={`num ${diffColor(frs.grandDiff)}`}>
-                {Math.abs(frs.grandDiff) < AMOUNT_EPSILON ? '—' : (frs.grandDiff > 0 ? '+' : '') + fmt(Math.abs(frs.grandDiff))}
-              </td>
+              <td className={`num ${diffColor(frs.grandDiff)}`}>{fmtDiff(frs.grandDiff, true)}</td>
               <td>
-                <StatusPill diff={frs.grandDiff} label={Math.abs(frs.grandDiff) < AMOUNT_EPSILON ? 'Balanced' : undefined} />
+                <StatusPill diff={frs.grandDiff} label={diffTone(frs.grandDiff) === 'zero' ? 'Balanced' : undefined} />
               </td>
             </tr>
           </tfoot>
@@ -206,16 +205,12 @@ function MethodRow({ row }: { row: FrsRowDTO }) {
       <td className="num">{fmt(row.pr)}</td>
       <td className="num">{row.drawerAmt === null ? '—' : fmt(row.drawerAmt)}</td>
       <td className="num">{row.sourceAmt === null ? '—' : fmt(row.sourceAmt)}</td>
-      <td className={`num ${row.assumedReconciled || Math.abs(row.diff) < AMOUNT_EPSILON ? '' : diffColor(row.diff)}`}>
-        {row.assumedReconciled || Math.abs(row.diff) < AMOUNT_EPSILON
-          ? '—'
-          : (row.diff > 0 ? '+' : '') + fmt(Math.abs(row.diff))}
-      </td>
+      <td className={`num ${row.assumedReconciled ? '' : diffColor(row.diff)}`}>{row.assumedReconciled ? '—' : fmtDiff(row.diff, true)}</td>
       <td>
         {row.assumedReconciled ? (
           <span className="tag tag-ok">✓ {row.reconciledNote ?? 'Matched'}</span>
         ) : (
-          <StatusPill diff={row.diff} label={expected !== null && Math.abs(row.diff) < AMOUNT_EPSILON ? 'Matched' : undefined} />
+          <StatusPill diff={row.diff} label={expected !== null && diffTone(row.diff) === 'zero' ? 'Matched' : undefined} />
         )}
       </td>
     </tr>
@@ -223,10 +218,10 @@ function MethodRow({ row }: { row: FrsRowDTO }) {
 }
 
 function StatusPill({ diff, label }: { diff: number; label?: string }) {
-  if (label || Math.abs(diff) < AMOUNT_EPSILON) {
+  if (label || diffTone(diff) === 'zero') {
     return <span className="tag tag-ok">✓ {label ?? 'Matched'}</span>;
   }
-  return diff > 0 ? (
+  return diffTone(diff) === 'excess' ? (
     <span className="tag tag-excess">▲ Excess</span>
   ) : (
     <span className="tag tag-short">▼ Shortage</span>
@@ -234,8 +229,7 @@ function StatusPill({ diff, label }: { diff: number; label?: string }) {
 }
 
 function diffColor(diff: number): string {
-  if (Math.abs(diff) < AMOUNT_EPSILON) return '';
-  return diff > 0 ? 'diff-excess' : 'diff-short';
+  return { excess: 'diff-excess', short: 'diff-short', zero: '' }[diffTone(diff)];
 }
 
 // ── Pinelabs terminal breakdown ─────────────────────────────────────────────

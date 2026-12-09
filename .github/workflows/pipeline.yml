@@ -39,6 +39,8 @@ jobs:
       - run: npm ci
       - name: Type check (builds the shared packages first)
         run: npm run typecheck
+      - name: Page works out no figures (the server sends them; eslint.page-figures.config.mjs)
+        run: npx eslint -c eslint.page-figures.config.mjs apps/web
       - name: Tests (recon-core, mpr-core)
         run: npm test
       - name: Tests (API, two of them against a throwaway Postgres)

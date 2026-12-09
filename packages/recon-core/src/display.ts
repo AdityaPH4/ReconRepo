@@ -1,7 +1,8 @@
 /**
  * Browser-safe entry point.
  *
- * Exports only types, constants and pure formatters — deliberately nothing that
+ * Exports only types, constants, labels and pure formatters — no reconciliation
+ * calculation (the server sends every figure the page shows), and nothing that
  * pulls in `xlsx` or `jszip`. The main `index.ts` re-exports the parsers, so
  * importing it from a React component would drag both spreadsheet libraries
  * into the client bundle for no benefit.
@@ -64,15 +65,7 @@ export {
 } from './constants.js';
 export type { Remark, RemarkExcess, RemarkShortage } from './constants.js';
 
-export {
-  amountsEqual,
-  cleanCode,
-  cleanRRN,
-  fmt,
-  isAmex,
-  isMaterial,
-  money,
-} from './util/money.js';
+export { cleanCode, cleanRRN, diffTone, fmt, isAmex, money } from './util/money.js';
 
 export {
   IST_TIMEZONE,
@@ -82,6 +75,7 @@ export {
   fmtEventDate,
   fmtWin,
   parsePRDate,
+  todayIsoIST,
 } from './util/dates.js';
 
 // ── Justification & submit layer (browser-safe subset — no snapshot/report,
@@ -102,59 +96,25 @@ export type {
   SquareOffMap,
   TdsEntry,
 } from './justification/types.js';
-export { appliedApplicationIdsOf, emptyJustificationState } from './justification/types.js';
-
+// Which part of the day a remark belongs to, and whether that part is locked — permissions and labels, not figures.
 export {
   SUBMISSION_MODULES,
   SUBMISSION_MODULE_LABELS,
   isModuleLocked,
   moduleForEntry,
-  moduleForResolvableId,
 } from './justification/submissionModules.js';
 export type { SubmissionModule } from './justification/submissionModules.js';
 
-export { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './justification/items.js';
+// The label an advance carries (from its own flag).
+export { advanceKind } from './justification/advances.js';
 
-export {
-  isEligibleSquareOffPartner,
-  isSquareOffGroupKey,
-  isSquareOffResolved,
-  isSquaredOff,
-  squareOffComponent,
-  squareOffGroupKey,
-  squareOffNet,
-  squareOffNetByGroupKey,
-  squareOffPairList,
-  squareOffPartners,
-  SQUARE_OFF_GROUP_KEY_PREFIX,
-  toggleSquareOff,
-} from './justification/squareOff.js';
-
-export {
-  bankOk,
-  cashOk,
-  digitoryCompleteness,
-  digitoryOk,
-  entryNet,
-  hdfcLinkCompleteness,
-  hdfcLinkOk,
-  hdfcUpiCompleteness,
-  pinelabsCompleteness,
-  upiOk,
-} from './justification/completeness.js';
-export type { CompletenessResult, DigitoryOkParams, HdfcLinkOkParams, UpiOkParams } from './justification/completeness.js';
-
-export { collectExplained, explainedTotals } from './justification/residual.js';
+// Types of what the server sends. No calculation is exported from here on purpose: the page displays the server's
+// figures and never works out a total, a status or a match itself (PUNT 7 Dec 2026; `eslint.config.mjs` enforces it).
+export type { CompletenessResult } from './justification/completeness.js';
 export type { ExplainedItem } from './justification/residual.js';
-
-export { canSubmit } from './justification/submitGate.js';
-export type { CanSubmitInput, SubmitGateResult, SubmitStatus } from './justification/submitGate.js';
-
-export { advanceBalance, advanceKind, eligibleAdvances, isAdvanceClosed, isAdvanceExhausted } from './justification/advances.js';
+export type { SubmitGateResult, SubmitStatus } from './justification/submitGate.js';
 export type { EligibleAdvance } from './justification/advances.js';
-
-export { eligibleBohEntries } from './justification/boh.js';
-export type { EligibleBohEntry, EligibleBohOptions } from './justification/boh.js';
+export type { EligibleBohEntry } from './justification/boh.js';
 
 // Types only — `buildSnapshot`/`buildReportHtml` themselves stay server-only
 // (`@toit/recon-core`'s main entry), but the shape they produce is inert data

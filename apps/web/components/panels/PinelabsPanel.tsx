@@ -17,11 +17,11 @@
 
 import type { Jsonified, RowBucket, RowState } from '@toit/contracts';
 import type { PinelabsResult } from '@toit/recon-core/display';
-import { AMOUNT_EPSILON, fmt, fmtDate } from '@toit/recon-core/display';
+import { fmt, fmtDate } from '@toit/recon-core/display';
 import { useMemo, useState } from 'react';
 import { useJustification } from '@/components/justification/JustificationProvider';
 import { RemarkCell } from '@/components/justification/RemarkCell';
-import { EmptyRow, PanelSection, diffClass } from '@/components/ui/table';
+import { EmptyRow, PanelSection, diffClass, fmtDiff } from '@/components/ui/table';
 
 type PL = Jsonified<PinelabsResult>;
 type ReconRow = PL['reconRows'][number];
@@ -193,7 +193,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
         .filter((r) => hit(r.rrn, r.plAmt)),
     },
   ];
-  const totalUnreconciled = buckets.reduce((s, b) => s + b.rows.length, 0);
+  const totalUnreconciled = buckets.flatMap((b) => b.rows).length;
 
   return (
     <div className="panel">
@@ -307,8 +307,6 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
                 );
                 if (rows.length === 0 && amexRows.length === 0)
                   return <EmptyRow cols={7} message="No reconciled transactions." />;
-                const tPl = rows.reduce((s, x) => s + (x.plAmt ?? 0), 0) + amexRows.reduce((s, x) => s + (x.zip?.amount ?? 0), 0);
-                const tPr = rows.reduce((s, x) => s + (x.prAmt ?? 0), 0) + amexRows.reduce((s, x) => s + (x.pr?.amount ?? 0), 0);
                 return (
                   <>
                     {rows.map((x) => (
@@ -319,7 +317,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
                         <td className="num">{fmt(x.plAmt)}</td>
                         <td className="num">{fmt(x.prAmt)}</td>
                         <td className={`num whitespace-nowrap ${diffClass(x.diff)}`}>
-                          {Math.abs(x.diff ?? 0) < AMOUNT_EPSILON ? '—' : `${(x.diff ?? 0) > 0 ? '+' : ''}${fmt(x.diff)}`}
+                          {fmtDiff(x.diff)}
                         </td>
                         <td>
                           {x.squaredOff ? (
@@ -348,9 +346,12 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
                       </tr>
                     ))}
                     <tr className="total-row">
-                      <td colSpan={3}>Total ({rows.length + amexRows.length} rows)</td>
-                      <td className="num">{fmt(tPl)}</td>
-                      <td className="num">{fmt(tPr)}</td>
+                      <td colSpan={3}>
+                        {/* The server's total of the whole list — a search only narrows the rows shown above it. */}
+                        Total ({q ? `all ${panel.reconciledTotals.rows} reconciled` : `${panel.reconciledTotals.rows} rows`})
+                      </td>
+                      <td className="num">{fmt(panel.reconciledTotals.pl)}</td>
+                      <td className="num">{fmt(panel.reconciledTotals.pr)}</td>
                       <td colSpan={2} />
                     </tr>
                   </>

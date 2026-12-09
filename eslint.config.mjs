@@ -2,6 +2,7 @@
 import { defineConfig, globalIgnores } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
+import { pageShowsServerFigures } from './eslint.page-figures.config.mjs';
 
 export default defineConfig(
   globalIgnores(['**/dist/', '**/.next/', 'data/', '**/next-env.d.ts']),
@@ -11,4 +12,6 @@ export default defineConfig(
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'warn' },
   },
+  // Also run on its own, blocking, in the pipeline — see that file.
+  pageShowsServerFigures,
 );

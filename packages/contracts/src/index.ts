@@ -361,6 +361,8 @@ export interface SessionListItemDTO {
   submittedModules: SubmissionModule[];
   /** `true` when every justification entry recorded in this session is a routine remark (Tips/Advance Received/Advance Applied/Bill on Hold Cleared) — vacuously `true` for a session with no entries at all. Drives the submissions calendar's green-vs-yellow distinction. */
   allExplainedRoutine: boolean;
+  /** Clicking the row opens the workspace (a draft, or submitted in the last 15 days) rather than the printed report — the server's call. */
+  opensWorkspace?: boolean;
 }
 
 // ── Justification & submit layer ─────────────────────────────────────────

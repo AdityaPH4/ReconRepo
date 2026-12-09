@@ -3,7 +3,7 @@
 /** Signed-in email + sign-out, dropped into any header. */
 
 import { useCurrentUser } from '@/components/auth/AuthProvider';
-import { OUTLET_CODES } from '@toit/recon-core';
+import { OUTLET_CODES } from '@toit/recon-core/display';
 import { getViewAs, logout, setViewAs } from '@/lib/auth';
 
 export function UserMenu() {

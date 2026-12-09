@@ -13,7 +13,7 @@
  */
 
 import type { MprSessionViewDTO } from '@toit/contracts';
-import { OUTLET_CODES, OUTLET_NAMES, todayIsoIST } from '@toit/recon-core';
+import { OUTLET_CODES, OUTLET_NAMES, todayIsoIST } from '@toit/recon-core/display';
 import { useEffect, useState } from 'react';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { GmMprDashboard } from '@/components/mpr/GmMprDashboard';

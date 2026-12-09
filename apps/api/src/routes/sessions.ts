@@ -40,6 +40,10 @@ import {
   windowLabel,
 } from '../services/reconService.js';
 import { canAccessReport, RECENT_REPORT_WINDOW_DAYS } from '../services/reportAccess.js';
+import { istDaysSince } from './repositories.js';
+
+/** How long after submitting a day still opens in the workspace (vs the printed report) from Past sessions. */
+const RECENT_WORKSPACE_WINDOW_DAYS = 15;
 import {
   buildStorageKey,
   getAdvanceStore,
@@ -255,7 +259,13 @@ sessionsRouter.get('/', async (req, res, next) => {
     // `businessDate` lookup) simply doesn't show up, rather than listing a
     // row that then 403s when clicked. Admins are unrestricted either way.
     const visible = items.filter((s) => canAccessReport(s, req.user.role));
-    res.json(visible);
+    // A draft, or a day submitted in the last 15 days, opens the full workspace for review; older ones open the report.
+    res.json(
+      visible.map((s) => ({
+        ...s,
+        opensWorkspace: s.status !== 'submitted' || istDaysSince(s.businessDate ?? s.createdAt.slice(0, 10)) <= RECENT_WORKSPACE_WINDOW_DAYS,
+      })),
+    );
   } catch (err) {
     next(err);
   }

@@ -10,7 +10,7 @@ import JSZip from 'jszip';
 import type { SessionDTO } from '@toit/contracts';
 import { emptyJustificationState, type JustificationEntry } from '@toit/recon-core';
 import { runReconciliation } from '../src/services/reconService.ts';
-import { addEntry, buildAllItems, buildExplanationItems, computeSubmitGate, removeEntry, withFigures } from '../src/services/justificationService.ts';
+import { addEntry, buildAllItems, buildExplanationItems, computeSubmitGate, dayFigureProblems, removeEntry, withFigures } from '../src/services/justificationService.ts';
 
 const HEADER =
   'Order No,Vendor ID,Transaction Date,Customer Name,Employee Name,Payment Type,Payment Name,Reason,Comment,Card Number,Auth Code,Amount,Tips,Bank Name,Retrieval Ref. No';
@@ -99,5 +99,18 @@ describe('PUNT 7 Dec 2026: Explained excess and Net unexplained come from one li
     assert.equal(day.submitGate.residual, day.frs.grandDiff - day.submitGate.explainedExcess + day.submitGate.explainedShortage);
     assert.deepEqual(day.rows.pinelabs.rows.map((r) => [r.rrn, r.remark]), TIPS.map((t) => [t.rrn, 'Tips']));
     assert.equal(day.rows.pinelabs.openRows, 0);
+  });
+
+  it('the day’s figures agree with each other — the check scripts/checkDayFigures.ts runs over every stored day', async () => {
+    const s = await punt7Dec();
+    for (const t of TIPS) s.justification = tips(s, t.rrn, t.amount);
+    s.justification = addEntry(s.justification, { source: 'cash', targetKey: null, direction: 'excess', remark: 'Other', amount: 500 }, buildAllItems(s));
+    const day = withFigures(s);
+    assert.deepEqual(dayFigureProblems(day), []);
+    // …and it catches a tile that disagrees with the tables, and words that contradict a ✓/✗.
+    const tampered = { ...day, submitGate: { ...day.submitGate, explainedExcess: 1200, tabs: { ...day.submitGate.tabs, cash: { ...day.submitGate.tabs.cash, text: 'Balanced' } } } };
+    const problems = dayFigureProblems(tampered);
+    assert.ok(problems.some((p) => p.startsWith('Explanation of excess lists 1700')), problems.join('; '));
+    assert.ok(problems.some((p) => p.startsWith('cash: "Balanced" next to ✗')), problems.join('; '));
   });
 });

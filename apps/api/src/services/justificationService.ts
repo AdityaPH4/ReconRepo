@@ -63,6 +63,7 @@ import {
   type PaymentLinkRow,
   type PRRow,
   type ResolvableItem,
+  type RowPanel,
   type StatusTab,
   type SubmissionModule,
   type TdsEntry,
@@ -915,7 +916,11 @@ function rowPanels(session: SessionDTO, gate: SubmitGateDTO): SessionDTO['rows']
   const { entries, squareOff } = session.justification;
   const of = (source: string) => entries.filter((e) => e.source === source);
   return {
-    pinelabs: rowPanel(buildPinelabsItems(r.pinelabs), of('pinelabs'), squareOff, r.pinelabs.reconRows, gate.pinelabsOpenRows),
+    pinelabs: rowPanel(buildPinelabsItems(r.pinelabs), of('pinelabs'), squareOff, r.pinelabs.reconRows, gate.pinelabsOpenRows, {
+      rows: r.pinelabs.amexOk.length,
+      pl: r.pinelabs.amexOk.reduce((t, x) => t + (x.zip?.amount ?? 0), 0),
+      pr: r.pinelabs.amexOk.reduce((t, x) => t + (x.pr?.amount ?? 0), 0),
+    }),
     upiHdfc: r.upiHdfc
       ? rowPanel(buildHdfcUpiItems(r.upiHdfc), of('upi_hdfc'), squareOff, r.upiHdfc.reconRows, gate.tabs.upi.openRows)
       : null,
@@ -936,6 +941,64 @@ export function withFigures<T extends SessionDTO>(session: T): T {
   const submitGate = computeSubmitGate(session);
   const explanation = buildExplanationItems(session);
   return { ...session, submitGate, explanation, explanationGroups: explanationGroups(explanation), rows: rowPanels(session, submitGate) };
+}
+
+/**
+ * Every way a day's figures could contradict each other on screen — `[]` when they agree. The page only displays these
+ * figures, so if they agree here they agree on screen. Run over every stored day by `scripts/checkDayFigures.ts`.
+ */
+export function dayFigureProblems(day: SessionDTO): string[] {
+  const problems: string[] = [];
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  const { submitGate: g, explanationGroups: groups, rows } = day;
+  if (!near(g.residual, day.frs.grandDiff - (g.explainedExcess - g.explainedShortage))) {
+    problems.push(`Net unexplained ${g.residual} ≠ total difference ${day.frs.grandDiff} − explained (${g.explainedExcess} − ${g.explainedShortage})`);
+  }
+  for (const side of ['excess', 'shortage'] as const) {
+    const listed = groups[side].reduce((t, grp) => t + grp.total, 0);
+    const told = side === 'excess' ? g.explainedExcess : g.explainedShortage;
+    if (!near(listed, told)) problems.push(`Explanation of ${side} lists ${listed}, the tile says ${told}`);
+    for (const grp of groups[side]) {
+      const rowsTotal = grp.rows.reduce((t, x) => t + Math.abs(x.diff), 0);
+      if (!near(grp.total, rowsTotal)) problems.push(`"${grp.remark}" subtotal ${grp.total} ≠ its rows ${rowsTotal}`);
+    }
+  }
+  for (const tab of ['cash', 'upi', 'bank', 'hdfcLink', 'digitory'] as const) {
+    const t = g.tabs[tab];
+    if (g.perSource[tab] !== t.ok) problems.push(`${tab}: ✓/✗ ${g.perSource[tab]} but tab status ${t.ok}`);
+    const settledWords = t.text === 'Balanced' || t.text === 'Fully justified' || t.text.includes('within the');
+    const openWords = t.text.endsWith('unexplained') || t.text.includes('need a remark');
+    if ((settledWords && !t.ok) || (openWords && t.ok)) problems.push(`${tab}: "${t.text}" next to ${t.ok ? '✓' : '✗'}`);
+  }
+  const counts: Array<[string, number, number | undefined]> = [
+    ['Pinelabs', g.pinelabsOpenRows, rows.pinelabs.openRows],
+    ['HDFC Static UPI', g.tabs.upi.openRows, rows.upiHdfc?.openRows],
+    ['Payment Link', g.tabs.hdfcLink.openRows, rows.hdfcLink?.openRows],
+    ['Digitory', g.tabs.digitory.openRows, rows.digitory?.openRows],
+  ];
+  for (const [name, gate, badge] of counts) {
+    if (badge !== undefined && gate !== badge) problems.push(`${name}: Submit check counts ${gate} open rows, the badge ${badge}`);
+  }
+  // The tabs pair each of the day's rows with its server row state by position, list by list — the counts must match.
+  type Lists = Record<string, unknown[] | undefined> & { reconRows: unknown[] };
+  const r = day.result as unknown as Record<string, Lists | null | undefined>;
+  const panels: Array<[string, Lists | null | undefined, RowPanel | null]> = [
+    ['Pinelabs', r.pinelabs, rows.pinelabs],
+    ['HDFC Static UPI', r.upiHdfc, rows.upiHdfc],
+    ['Payment Link', r.linkStmt, rows.hdfcLink],
+    ['Digitory', r.digitoryStmt, rows.digitory],
+  ];
+  for (const [name, lists, panel] of panels) {
+    if (!lists || !panel) continue;
+    const shown = (bucket: string) => panel.rows.filter((x) => x.bucket === bucket).length;
+    for (const bucket of ['onlyPOS', 'onlyTerm', 'dupRRN', 'amexDup', 'amexDupTerm']) {
+      const listed = lists[bucket]?.length ?? 0;
+      if (shown(bucket) !== listed) problems.push(`${name} ${bucket}: ${listed} rows, ${shown(bucket)} row states`);
+    }
+    const mismatch = lists.reconRows.length - panel.reconciledIdx.length;
+    if (shown('mismatch') !== mismatch) problems.push(`${name} mismatch: ${mismatch} rows, ${shown('mismatch')} row states`);
+  }
+  return problems;
 }
 
 /** The FRS's Explanation of Excess / Shortage tables: each side grouped by remark, in first-seen order, with subtotals. */

@@ -35,6 +35,15 @@ export function amountsEqual(a: number, b: number): boolean {
 }
 
 /** True when a difference is large enough to require explanation. */
+/**
+ * How a difference reads on screen: `zero` within the ₹0.50 tolerance, else its direction. Formatting only — the one
+ * place the page applies the tolerance; whether anything is reconciled is always the server's own figure.
+ */
+export function diffTone(n: number | null | undefined): 'excess' | 'short' | 'zero' {
+  if (n == null || Number.isNaN(n) || Math.abs(n) < AMOUNT_EPSILON) return 'zero';
+  return n > 0 ? 'excess' : 'short';
+}
+
 export function isMaterial(diff: number): boolean {
   return Math.abs(diff) >= AMOUNT_EPSILON;
 }

@@ -291,9 +291,9 @@ function StmtPanel({
                     </tr>
                   ))}
                   <tr className="total-row">
-                    <td colSpan={2}>Total ({matched.length} rows)</td>
-                    <td className="num">{fmt(matched.reduce((s, x) => s + (x.plAmt ?? 0), 0))}</td>
-                    <td className="num">{fmt(matched.reduce((s, x) => s + (x.prAmt ?? 0), 0))}</td>
+                    <td colSpan={2}>Total ({panel.reconciledTotals.rows} rows)</td>
+                    <td className="num">{fmt(panel.reconciledTotals.pl)}</td>
+                    <td className="num">{fmt(panel.reconciledTotals.pr)}</td>
                     <td />
                   </tr>
                 </>
