@@ -15,24 +15,16 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { BohEntryDTO } from '@toit/contracts';
+import type { BohListEntryDTO } from '@toit/contracts';
 import { OUTLET_CODES, OUTLET_NAMES, type OutletCode, fmt, fmtDate } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ApiError, listBoh, reopenBoh } from '@/lib/api';
-
-/** Mirrors the server's own window — see repositories.ts's `REOPEN_WINDOW_DAYS`. Purely a UX nicety (hide a button that would just fail); the server enforces this independently regardless of what the client shows. */
-const REOPEN_WINDOW_DAYS = 7;
-
-function daysSince(iso: string): number {
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  return Math.floor((Date.now() - new Date(iso).getTime()) / DAY_MS);
-}
 
 export function BohManagementPage() {
   const user = useCurrentUser();
   const isAdmin = user.role === 'admin';
   const [outletFilter, setOutletFilter] = useState<OutletCode | ''>('');
-  const [rows, setRows] = useState<BohEntryDTO[] | null>(null);
+  const [rows, setRows] = useState<BohListEntryDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -50,7 +42,7 @@ export function BohManagementPage() {
     }
   }
 
-  async function reopen(row: BohEntryDTO) {
+  async function reopen(row: BohListEntryDTO) {
     if (!window.confirm(`Reopen the bill on hold for "${row.custName}" (Order ${row.orderNo})? It will go back to the Open list.`)) return;
     setBusyId(row.id);
     setError(null);
@@ -181,8 +173,6 @@ export function BohManagementPage() {
               </thead>
               <tbody>
                 {cleared.map((r) => {
-                  const ageDays = r.clearedAt ? daysSince(r.clearedAt) : null;
-                  const reopenable = isAdmin && ageDays !== null && ageDays <= REOPEN_WINDOW_DAYS;
                   return (
                     <tr key={r.id}>
                       {isAdmin && <td>{r.outlet}</td>}
@@ -192,7 +182,7 @@ export function BohManagementPage() {
                       <td className="text-tiny text-ink-3">{r.clearedAt ? new Date(r.clearedAt).toLocaleString('en-IN') : '—'}</td>
                       {isAdmin && (
                         <td>
-                          {reopenable && (
+                          {r.canReopen && (
                             <button
                               type="button"
                               className="btn btn-sm"

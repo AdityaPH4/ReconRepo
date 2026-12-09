@@ -9,19 +9,14 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { TdsEntryDTO } from '@toit/contracts';
+import type { TdsListEntryDTO } from '@toit/contracts';
 import { fmt } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ApiError, closeTds, listTds, reopenTds } from '@/lib/api';
 
-function ageDays(recordedDate: string): number {
-  const then = new Date(`${recordedDate}T00:00:00Z`).getTime();
-  return Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
-}
-
 export function TdsManagementPage() {
   const user = useCurrentUser();
-  const [entries, setEntries] = useState<TdsEntryDTO[] | null>(null);
+  const [entries, setEntries] = useState<TdsListEntryDTO[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -39,7 +34,7 @@ export function TdsManagementPage() {
     }
   }
 
-  async function markVerified(entry: TdsEntryDTO) {
+  async function markVerified(entry: TdsListEntryDTO) {
     const note = window.prompt(
       `Mark the ${fmt(entry.amount)} TDS deduction from "${entry.clientName}" as verified in Form 26AS?\n\nOptional note:`,
       '',
@@ -56,7 +51,7 @@ export function TdsManagementPage() {
     }
   }
 
-  async function reopen(entry: TdsEntryDTO) {
+  async function reopen(entry: TdsListEntryDTO) {
     if (!window.confirm(`Reopen the ${fmt(entry.amount)} TDS deduction from "${entry.clientName}"? It will show as unreconciled again.`)) {
       return;
     }
@@ -146,7 +141,7 @@ export function TdsManagementPage() {
                     <td className="num">{fmt(e.amount)}</td>
                     <td className="text-tiny text-ink-3">{e.notes || '—'}</td>
                     <td className="mono">{e.recordedDate}</td>
-                    <td>{ageDays(e.recordedDate)}d</td>
+                    <td>{e.ageDays}d</td>
                     <td>
                       <button
                         type="button"

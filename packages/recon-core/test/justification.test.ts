@@ -33,6 +33,7 @@ import {
   hdfcUpiCompleteness,
   isAdvanceClosed,
   isAdvanceExhausted,
+  isAdvanceOpen,
   isEligibleSquareOffPartner,
   isSquareOffResolved,
   pinelabsAcquirerBreakdown,
@@ -954,27 +955,30 @@ describe('bills on hold', () => {
 
   it('excludes a different outlet entirely', () => {
     const other = { ...open, outlet: 'PUNT' as OutletCode };
-    const result = eligibleBohEntries([other], { outlet, businessDate: '2026-08-02' });
+    const result = eligibleBohEntries([other], { outlet, sessionBills: [] });
     assert.equal(result.length, 0);
   });
 
-  it('hides same-business-day entries unless includeToday is set', () => {
-    const hidden = eligibleBohEntries([open], { outlet, businessDate: '2026-08-01' });
+  it("hides this session's own bills unless includeToday is set", () => {
+    const hidden = eligibleBohEntries([open], { outlet, sessionBills: [{ orderNo: 'O-500' }] });
     assert.equal(hidden.length, 0);
-    const shown = eligibleBohEntries([open], { outlet, businessDate: '2026-08-01', includeToday: true });
+    const shown = eligibleBohEntries([open], { outlet, sessionBills: [{ orderNo: 'O-500' }], includeToday: true });
     assert.equal(shown.length, 1);
   });
 
   it('excludes an already-cleared entry — the durable fix over legacy', () => {
     const cleared = { ...open, status: 'cleared' as const };
-    const result = eligibleBohEntries([cleared], { outlet, businessDate: '2026-08-05' });
+    const result = eligibleBohEntries([cleared], { outlet, sessionBills: [] });
     assert.equal(result.length, 0);
   });
 
   it('an exact amount gate disables non-matching entries', () => {
-    const [result] = eligibleBohEntries([open], { outlet, businessDate: '2026-08-05', exactAmount: 700 });
+    const [result] = eligibleBohEntries([open], { outlet, sessionBills: [], exactAmount: 700 });
     assert.equal(result.eligible, false);
-    const [exact] = eligibleBohEntries([open], { outlet, businessDate: '2026-08-05', exactAmount: 750 });
+    const [exact] = eligibleBohEntries([open], { outlet, sessionBills: [], exactAmount: 750 });
+    // The clear-a-bill modal sends its amount as is; under ₹0.50 means "no amount to match".
+    const [none] = eligibleBohEntries([open], { outlet, sessionBills: [], exactAmount: 0 });
+    assert.equal(none!.eligible, true);
     assert.equal(exact.eligible, true);
   });
 
@@ -1037,7 +1041,6 @@ describe('buildSnapshot', () => {
       sessionApplications: [],
       bohOpen: [],
       bohClearedThisSession: [],
-      bohStagedIds: [],
       pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
       taxes: null,
     });
@@ -1092,7 +1095,6 @@ describe('buildSnapshot', () => {
       sessionApplications: [],
       bohOpen: [],
       bohClearedThisSession: [],
-      bohStagedIds: [],
       pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
       taxes: null,
     });
@@ -1151,7 +1153,6 @@ describe('buildSnapshot', () => {
       sessionApplications: [],
       bohOpen: [],
       bohClearedThisSession: [],
-      bohStagedIds: [],
       pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
       taxes: null,
     });
@@ -1228,7 +1229,6 @@ describe('buildSnapshot', () => {
       sessionApplications: [],
       bohOpen: [],
       bohClearedThisSession: [],
-      bohStagedIds: [],
       pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
       taxes: null,
     });
@@ -1297,7 +1297,6 @@ describe('buildSnapshot', () => {
       sessionApplications,
       bohOpen: [],
       bohClearedThisSession: [],
-      bohStagedIds: [],
       pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
       taxes: null,
     });
@@ -1331,7 +1330,7 @@ describe('buildReportHtml()', () => {
     };
   }
 
-  function fullSnapshot(): Snapshot {
+  function fullSnapshot(over: Record<string, unknown> = {}, bills: unknown[] = [pr({ orderNo: 'O-500', tab: 'bills' })]): Snapshot {
     const entries = [
       entry({ source: 'cash', direction: 'excess', remark: 'Tips', amount: 120 }),
       entry({ source: 'bank', direction: 'shortage', remark: 'Received in excess', amount: 45 }),
@@ -1371,7 +1370,7 @@ describe('buildReportHtml()', () => {
         swiggy: [],
         cash: [],
         upi: [],
-        bills: [],
+        bills,
         bank: [],
         hdfcLink: [],
         other: [],
@@ -1388,7 +1387,6 @@ describe('buildReportHtml()', () => {
       sessionApplications: applications,
       bohOpen: [bohEntry({ id: 'boh-1' }), bohEntry({ id: 'boh-2', orderNo: 'O-501' })],
       bohClearedThisSession: [],
-      bohStagedIds: ['boh-1'],
       pinelabsBreakdown: {
         rows: [{ acquirer: 'HDFC', count: 2, pinelabsTotal: 1000, prTotal: 950, diff: 50 }],
         totalCount: 2,
@@ -1398,6 +1396,7 @@ describe('buildReportHtml()', () => {
         amexDupCount: 0,
       },
       taxes: { netSales: 250000, netCgst: 4500, netSgst: 4500, vat: 100, total: 9100 },
+      ...over,
     });
   }
 
@@ -1491,6 +1490,66 @@ describe('buildReportHtml()', () => {
     assert.equal((html.match(/Priya <span[^>]*>Event advance<\/span>/g) ?? []).length, 2);
     assert.match(html, /Kiran <span[^>]*>Cover charge<\/span>/);
     assert.match(html, /<td>Meera<\/td>/);
+  });
+
+  // 9 Dec 2026: the Advances page counted |balance| ≥ ₹0.50 as open, the dashboards "not used up" (balance ≥ ₹0.50) and
+  // the report balance > ₹0.50, so ₹0.50 left or ₹1 over-applied gave different counts. One rule now: `isAdvanceOpen`.
+  describe('an advance is open by one rule on the Advances page, the dashboards and the report', () => {
+    const adv: Advance = {
+      id: 'adv-9',
+      outlet,
+      custName: 'Meera',
+      phone: null,
+      eventDate: '2026-09-01',
+      notes: null,
+      originalAmount: 1000,
+      recordedDate: '2026-07-01',
+      recordedBySessionId: 's-1',
+      status: 'open',
+      closedAt: null,
+      closedBy: null,
+      closedReason: null,
+    };
+    const applied = (amount: number): AdvanceApplication[] => [
+      { id: 'app-9', advanceId: 'adv-9', sessionId: 's-2', targetKey: null, amount, appliedDate: '2026-08-02' },
+    ];
+
+    it('₹0.50 left is open; ₹0.20 left, ₹1 over-applied or closed is not', () => {
+      assert.equal(isAdvanceOpen(adv, applied(999.5)), true);
+      assert.equal(isAdvanceOpen(adv, applied(999.8)), false);
+      assert.equal(isAdvanceOpen(adv, applied(1001)), false);
+      assert.equal(isAdvanceOpen({ ...adv, status: 'closed' }, []), false);
+    });
+
+    it('the report lists an advance with exactly ₹0.50 left under Open advances, as the dashboards do', () => {
+      const full = fullSnapshot();
+      const repository = [{ ...full.advances.repository[0]!, custName: 'Meera', balance: 0.5 }];
+      const html = buildReportHtml({ ...full, advances: { ...full.advances, repository } });
+      assert.match(html, /Open advances \(1 /);
+    });
+  });
+
+  // 9 Dec 2026: a 1:30 AM bill in an 11 AM–3 AM business day was "Previous" on the Bills on Hold tab (its date is not the
+  // business date), "current session" in the report (staged here) and "today" on the tile (a Payment Report bill row).
+  // One rule now: the bill is one of this session's Payment Report bill rows.
+  describe("a 1:30 AM bill is today's bill on hold on the tab, the tile and the report alike", () => {
+    const lateBill = bohEntry({ id: 'boh-9', orderNo: 'O-900', bohDate: '02-Aug-2026 01:30:00' });
+    const sessionBills = [pr({ orderNo: 'O-900', tab: 'bills', date: '02-Aug-2026 01:30:00' })];
+
+    it("the tab puts it under Today's BOH, and the clear-a-bill list hides it until \"include today\" is ticked", () => {
+      const [shown] = eligibleBohEntries([lateBill], { outlet, sessionBills, includeToday: true });
+      assert.equal(shown!.onHoldThisSession, true);
+      assert.equal(eligibleBohEntries([lateBill], { outlet, sessionBills }).length, 0);
+      // A bill from an earlier day's Payment Report stays under Previous.
+      const [older] = eligibleBohEntries([bohEntry()], { outlet, sessionBills, includeToday: true });
+      assert.equal(older!.onHoldThisSession, false);
+    });
+
+    it('the report lists it under BOH from current session even after Bills was submitted early and the staging list emptied', () => {
+      // No staging list here: an early Bills submit had already emptied it.
+      const snap = fullSnapshot({ bohOpen: [lateBill, bohEntry()] }, sessionBills);
+      assert.deepEqual(snap.billsOnHold.openThisSession?.map((b) => b.id), ['boh-9']);
+    });
   });
 });
 

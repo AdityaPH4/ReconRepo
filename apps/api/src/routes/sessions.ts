@@ -435,7 +435,6 @@ async function finalizeSubmit(session: SessionDTO, userEmail: string): Promise<S
     sessionApplications: allApplications.filter((a) => a.sessionId === session.meta.id),
     bohOpen: bohOpen.filter((b) => b.status === 'open'),
     bohClearedThisSession,
-    bohStagedIds: justification.bohStaging.map((b) => b.id),
     pinelabsBreakdown: session.pinelabsBreakdown,
     taxes: session.taxes,
   });

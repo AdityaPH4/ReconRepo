@@ -12,7 +12,8 @@
 import { isAmexAcq, isMaterial, money } from '../util/money.js';
 import { OUTLET_NAMES } from '../constants.js';
 import type { PinelabsAcquirerBreakdown } from '../engine/pinelabsBreakdown.js';
-import { advanceBalance, isAdvanceExhausted } from './advances.js';
+import { advanceBalance, isAdvanceOpen } from './advances.js';
+import { onHoldThisSession } from './boh.js';
 import type { FrsRowDTOLike } from './reportTypes.js';
 import type { OutletCode, PinelabsResult, PRRow, ReconResult, SummaryData, ZipRow } from '../types.js';
 import { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
@@ -172,8 +173,8 @@ export interface Snapshot {
     /** Every currently-open BOH entry for this outlet, regardless of which session opened it. */
     open: Array<{ id: string; orderNo: string; custName: string; amount: number; bohDate: string }>;
     /**
-     * Subset of `open` whose entry was staged (opened) in this session —
-     * ids matching `justification.bohStaging`. Absent on snapshots
+     * Subset of `open` put on hold in this session's day — see
+     * `onHoldThisSession`. Absent on snapshots
      * predating this field; the report then shows only "Total open BOH".
      */
     openThisSession?: Array<{ id: string; orderNo: string; custName: string; amount: number; bohDate: string }>;
@@ -243,8 +244,6 @@ export interface BuildSnapshotInput {
   bohOpen: readonly BohEntry[];
   /** This session's own clearances, joined against the entries they closed. */
   bohClearedThisSession: ReadonlyArray<{ clearance: BohClearance; entry: BohEntry }>;
-  /** BOH entry ids staged (opened) in this session — post-commit, these reuse their staging id. Used to split `billsOnHold.open` into `openThisSession` vs the rest. */
-  bohStagedIds: readonly string[];
   pinelabsBreakdown: PinelabsAcquirerBreakdown;
   taxes: TaxesSummary | null;
 }
@@ -422,9 +421,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
     sessionApplications,
     bohOpen,
     bohClearedThisSession,
-    bohStagedIds,
   } = input;
-  const stagedIds = new Set(bohStagedIds);
 
   const hdfcRows = result.upi.filter((x) => /hdfc/i.test(x.paymentName));
   const kotakRows = result.upi.filter((x) => /kotak/i.test(x.paymentName));
@@ -542,7 +539,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
         bohDate: b.bohDate,
       })),
       openThisSession: bohOpen
-        .filter((b) => stagedIds.has(b.id))
+        .filter((b) => onHoldThisSession(b, result.bills))
         .map((b) => ({
           id: b.id,
           orderNo: b.orderNo,
@@ -559,11 +556,8 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
       })),
     },
     advances: {
-      // `status !== 'closed'`, not `=== 'open'` — defensive against a
-      // pre-existing row whose stored JSON predates that field, matching
-      // `eligibleAdvances()`'s own filter exactly.
       repository: advances
-        .filter((a) => a.status !== 'closed' && !isAdvanceExhausted(a, applications))
+        .filter((a) => isAdvanceOpen(a, applications))
         .map((a) => {
           const balance = advanceBalance(a, applications);
           return {

@@ -15,18 +15,10 @@
 
 import { useEffect, useState } from 'react';
 import type { AdvanceWithBalanceDTO } from '@toit/contracts';
-import { OUTLET_CODES, OUTLET_NAMES, type OutletCode, fmt, fmtEventDate, isMaterial } from '@toit/recon-core/display';
+import { OUTLET_CODES, OUTLET_NAMES, type OutletCode, fmt, fmtEventDate } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
 import { ApiError, closeAdvance, listAdvances, reopenAdvance } from '@/lib/api';
 import { AdvanceKindPill } from './AdvanceKindPill';
-
-/** Mirrors the server's own window — see repositories.ts's `ADVANCE_REOPEN_WINDOW_DAYS`. Purely a UX nicety (hide a button that would just fail); the server enforces this independently regardless of what the client shows. */
-const REOPEN_WINDOW_DAYS = 7;
-
-function daysSince(iso: string): number {
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  return Math.floor((Date.now() - new Date(iso).getTime()) / DAY_MS);
-}
 
 export function AdvancesManagementPage() {
   const user = useCurrentUser();
@@ -97,11 +89,8 @@ export function AdvancesManagementPage() {
     );
   }
 
-  // A balance of ~0 needs no closure — it was fully applied through normal
-  // recon, nothing is left to dispose of. `status !== 'closed'` alone
-  // doesn't check that, so a naturally-exhausted advance would otherwise
-  // sit here forever with a "Close" button that has nothing to do.
-  const open = (rows ?? []).filter((r) => r.advance.status !== 'closed' && isMaterial(r.balance));
+  // `isOpen` is the server's one rule (also the dashboards' and the report's): a used-up advance has nothing to close.
+  const open = (rows ?? []).filter((r) => r.isOpen);
   const closed = (rows ?? [])
     .filter((r) => r.advance.status === 'closed')
     .sort((a, b) => (b.advance.closedAt ?? '').localeCompare(a.advance.closedAt ?? ''));
@@ -222,8 +211,6 @@ export function AdvancesManagementPage() {
               </thead>
               <tbody>
                 {closed.map((r) => {
-                  const ageDays = r.advance.closedAt ? daysSince(r.advance.closedAt) : null;
-                  const reopenable = isAdmin && ageDays !== null && ageDays <= REOPEN_WINDOW_DAYS;
                   return (
                     <tr key={r.advance.id}>
                       {isAdmin && <td>{r.advance.outlet}</td>}
@@ -241,7 +228,7 @@ export function AdvancesManagementPage() {
                       <td className="text-tiny text-ink-3">{r.advance.closedReason || '—'}</td>
                       {isAdmin && (
                         <td>
-                          {reopenable && (
+                          {r.canReopen && (
                             <button
                               type="button"
                               className="btn btn-sm"

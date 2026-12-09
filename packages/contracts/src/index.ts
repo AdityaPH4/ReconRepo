@@ -400,12 +400,29 @@ export interface EligibleAdvanceDTO {
 export interface AdvanceWithBalanceDTO {
   advance: AdvanceDTO;
   balance: number;
+  /** `isAdvanceOpen` — the same rule the dashboards and the report count with. */
+  isOpen: boolean;
+  /** Closed, and an admin can still undo it (the reopen route would accept it). */
+  canReopen: boolean;
+}
+
+/** `GET /api/boh` — one bill-on-hold entry for the standalone Bills on Hold page. */
+export interface BohListEntryDTO extends BohEntryDTO {
+  /** Cleared, and an admin can still undo it (the reopen route would accept it). */
+  canReopen: boolean;
+}
+
+/** `GET /api/tds` — one TDS entry with its age in whole IST days since it was recorded. */
+export interface TdsListEntryDTO extends TdsEntryDTO {
+  ageDays: number;
 }
 
 export interface EligibleBohEntryDTO {
   entry: BohEntryDTO;
   eligible: boolean;
   ineligibleReason: string | null;
+  /** Put on hold in this session's day — one of this session's Payment Report bill rows (`onHoldThisSession`). */
+  onHoldThisSession: boolean;
 }
 
 /** Mirrors `canSubmit()`'s return — the single gate the FRS display and the submit route both read. */
@@ -898,6 +915,8 @@ export interface DashboardDTO {
   openAdvances: DashboardAdvancesSummaryDTO;
   /** This outlet's own submissions calendar for the current month. */
   submissions: OutletSubmissionsDTO;
+  /** Days still not (fully) submitted more than 7 days later, oldest first — the overdue banner. */
+  overdueDays: SubmissionDayDTO[];
 }
 
 // ── Submissions calendar — shared by the GM and admin dashboards ──────────

@@ -19,7 +19,7 @@
 
 import { fmt } from '../util/money.js';
 import { civilToISO, fmtDate, fmtEventDate, parsePRDate } from '../util/dates.js';
-import { advanceKind } from './advances.js';
+import { advanceHasBalanceLeft, advanceKind } from './advances.js';
 import type { ExplainedItem } from './residual.js';
 import type { Snapshot } from './snapshot.js';
 
@@ -139,7 +139,8 @@ export function buildReportHtml(snapshot: Snapshot): string {
     .join('');
   const bohTotalOpenRows = snapshot.billsOnHold.open.map(bohRowWithAge).join('');
 
-  const openAdvances = snapshot.advances.repository.filter((a) => a.balance > 0.5);
+  // Already open by `isAdvanceOpen` when the snapshot was taken; re-checked on the stored balance for older snapshots, which listed used-up advances too.
+  const openAdvances = snapshot.advances.repository.filter((a) => advanceHasBalanceLeft(a.balance));
   const openAdvancesTotal = openAdvances.reduce((s, a) => s + a.balance, 0);
   const advOpenRows = openAdvances
     .map(

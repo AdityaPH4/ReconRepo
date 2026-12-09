@@ -16,6 +16,7 @@ import type {
   ApplyAdvanceRequest,
   ApprovalRequestDTO,
   BohEntryDTO,
+  BohListEntryDTO,
   ClearBohRequest,
   CloseAdvanceRequest,
   CloseTdsRequest,
@@ -30,6 +31,7 @@ import type {
   SessionDTO,
   SessionListItemDTO,
   TdsEntryDTO,
+  TdsListEntryDTO,
   ToggleSquareOffRequest,
 } from '@toit/contracts';
 import type { OutletCode } from '@toit/recon-core/display';
@@ -232,7 +234,7 @@ export async function listEligibleBoh(
 
 // ── Bills on Hold management — outside of any recon session ──────────────
 
-export async function listBoh(outlet?: OutletCode): Promise<BohEntryDTO[]> {
+export async function listBoh(outlet?: OutletCode): Promise<BohListEntryDTO[]> {
   const params = outlet ? `?outlet=${outlet}` : '';
   const res = await fetch(`${API_BASE}/api/boh${params}`, { cache: 'no-store', headers: authHeaders() });
   return unwrap(res);
@@ -298,7 +300,7 @@ export function denyRequest(id: string): Promise<ApprovalRequestDTO> {
 
 // ── Unreconciled TDS (admin-only, cross-outlet) ───────────────────────────
 
-export async function listTds(status?: 'open' | 'closed'): Promise<TdsEntryDTO[]> {
+export async function listTds(status?: 'open' | 'closed'): Promise<TdsListEntryDTO[]> {
   const params = status ? `?status=${status}` : '';
   const res = await fetch(`${API_BASE}/api/tds${params}`, { cache: 'no-store', headers: authHeaders() });
   return unwrap(res);

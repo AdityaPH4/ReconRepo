@@ -8,10 +8,11 @@
  * close across every outlet rather than scoping to the caller's own.
  */
 
-import type { CloseTdsRequest } from '@toit/contracts';
+import type { CloseTdsRequest, TdsListEntryDTO } from '@toit/contracts';
 import { Router } from 'express';
 import { requireAdmin } from '../middleware/auth.js';
 import { getTdsStore } from '../storage/index.js';
+import { istDaysSince } from './repositories.js';
 
 export const tdsRouter = Router();
 
@@ -19,7 +20,8 @@ tdsRouter.get('/', requireAdmin, async (req, res, next) => {
   try {
     const status = req.query.status === 'open' || req.query.status === 'closed' ? req.query.status : undefined;
     const entries = await getTdsStore().list(null, status);
-    res.json(entries);
+    const rows = entries.map((e) => ({ ...e, ageDays: Math.max(0, istDaysSince(e.recordedDate)) }));
+    res.json(rows satisfies TdsListEntryDTO[]);
   } catch (err) {
     next(err);
   }

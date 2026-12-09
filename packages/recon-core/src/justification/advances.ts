@@ -31,11 +31,24 @@ export function advanceBalance(
   return advance.originalAmount - applied;
 }
 
+/** Something still left to apply: under ₹0.50 (or over-applied) counts as used up. The report checks a stored balance with this. */
+export function advanceHasBalanceLeft(balance: number): boolean {
+  return balance >= AMOUNT_EPSILON;
+}
+
 export function isAdvanceExhausted(
   advance: Advance,
   applications: readonly AdvanceApplication[],
 ): boolean {
-  return advanceBalance(advance, applications) < AMOUNT_EPSILON;
+  return !advanceHasBalanceLeft(advanceBalance(advance, applications));
+}
+
+/** The one "open advance" rule: the Advances page, both dashboards, the report and the Advance Applied picker all count with it. */
+export function isAdvanceOpen(
+  advance: Advance,
+  applications: readonly AdvanceApplication[],
+): boolean {
+  return !isAdvanceClosed(advance) && !isAdvanceExhausted(advance, applications);
 }
 
 export interface EligibleAdvance {
@@ -62,9 +75,6 @@ export function eligibleAdvances(
   applications: readonly AdvanceApplication[],
 ): EligibleAdvance[] {
   return advances
-    // Written as `status !== 'closed'`, not `=== 'open'` — defensive
-    // against a pre-existing row whose stored JSON predates this field and
-    // so deserializes with `status: undefined`.
-    .filter((a) => a.status !== 'closed' && !isAdvanceExhausted(a, applications))
+    .filter((a) => isAdvanceOpen(a, applications))
     .map((a) => ({ advance: a, balance: advanceBalance(a, applications) }));
 }

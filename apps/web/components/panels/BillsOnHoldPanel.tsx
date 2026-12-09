@@ -15,7 +15,7 @@
 import { useEffect, useState } from 'react';
 import type { EligibleBohEntryDTO, Jsonified, PanelTotalsDTO } from '@toit/contracts';
 import type { PRRow } from '@toit/recon-core/display';
-import { civilToISO, fmt, fmtDate, parsePRDate } from '@toit/recon-core/display';
+import { fmt, fmtDate } from '@toit/recon-core/display';
 import { ApiError, listEligibleBoh, removeJustificationEntry } from '@/lib/api';
 import { EmptyRow, PanelSection } from '@/components/ui/table';
 import { useJustification } from '@/components/justification/JustificationProvider';
@@ -37,16 +37,9 @@ export function BillsOnHoldPanel({ rows, totals }: { rows: Row[]; totals: PanelT
   const stagedOrderNos = new Set(staged.map((s) => s.orderNo));
   const cleared = session.justification.draftBohClearances;
 
-  // `entry.bohDate` is the bill's own raw PR date/time string, not a clean
-  // ISO date — pull out just the calendar date for the same-day split,
-  // matching legacy's own `parsePRDate(b.bohDate).toLocaleDateString('en-CA')`.
-  const businessDate = session.meta.businessDate;
-  const bohCivilDateISO = (bohDate: string): string | null => {
-    const civil = parsePRDate(bohDate);
-    return civil ? civilToISO(civil) : null;
-  };
-  const todayOpen = open?.filter(({ entry }) => bohCivilDateISO(entry.bohDate) === businessDate) ?? [];
-  const previousOpen = open?.filter(({ entry }) => bohCivilDateISO(entry.bohDate) !== businessDate) ?? [];
+  // The server decides "today": one of this session's Payment Report bill rows, the same rows the tile counts.
+  const todayOpen = open?.filter((b) => b.onHoldThisSession) ?? [];
+  const previousOpen = open?.filter((b) => !b.onHoldThisSession) ?? [];
 
   // A clearance's own row carries no entry id — it's linked the other way,
   // via the justification entry's `bohClearanceId` (see `clearBoh` in

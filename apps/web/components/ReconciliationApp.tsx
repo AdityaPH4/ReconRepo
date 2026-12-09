@@ -11,7 +11,6 @@
 import type { OutletCode } from '@toit/recon-core/display';
 import type { DashboardDTO, SessionDTO } from '@toit/contracts';
 import { useState } from 'react';
-import { overdueSubmissionDays } from '@toit/recon-core';
 import { fmtEventDate } from '@toit/recon-core/display';
 import { ModalShell } from '@/components/justification/ModalShell';
 import { Dashboard } from '@/components/Dashboard';
@@ -110,7 +109,7 @@ export function ReconciliationApp() {
   }
 
   const [showPastSessions, setShowPastSessions] = useState(false);
-  const overdue = dashboard ? overdueSubmissionDays([...dashboard.submissions.previousMonthDays, ...dashboard.submissions.days], dashboard.today) : [];
+  const overdue = dashboard?.overdueDays ?? [];
   const subtitle = session
     ? `Business date: ${session.meta.businessDate ?? '—'}`
     : 'Upload files to begin';

@@ -4,7 +4,7 @@
  * and its filtering), 4622 (same-day exclusion).
  *
  * Outlet-scoped (unlike legacy advances, which had no scoping at all — see
- * `advances.ts`). Same-business-day entries are hidden by default — a bill
+ * `advances.ts`). This session's own bills are hidden by default — a bill
  * "rarely clears same day" — with an explicit opt-in to show them. An exact
  * amount match is required only when the modal was opened from a recon row
  * that already carries a known excess amount; opened from the Bills-on-Hold
@@ -13,45 +13,50 @@
 
 import { AMOUNT_EPSILON } from '../constants.js';
 import type { OutletCode, PRRow } from '../types.js';
-import { civilToISO, parsePRDate } from '../util/dates.js';
 import type { BohEntry } from './types.js';
 
 export interface EligibleBohEntry {
   entry: BohEntry;
   eligible: boolean;
   ineligibleReason: string | null;
+  /** See `onHoldThisSession` — the Bills on Hold tab's Today / Previous split. */
+  onHoldThisSession: boolean;
 }
 
 export interface EligibleBohOptions {
   outlet: OutletCode;
-  /** ISO `yyyy-mm-dd` business date of the current session, or `null` if unknown. */
-  businessDate: string | null;
-  /** Reveals same-business-day entries. Defaults to hidden, matching legacy. */
+  /** This session's Payment Report bill rows — see `onHoldThisSession`. */
+  sessionBills: readonly { orderNo: string }[];
+  /** Reveals this session's own bills. Defaults to hidden, matching legacy. */
   includeToday?: boolean;
   /** The excess amount already known from the originating row, if any. */
   exactAmount?: number;
 }
 
-/** `entry.bohDate` is the original PR row's raw date/time string, not a clean ISO date — this pulls out just the calendar date for a same-day comparison, matching legacy's own `parsePRDate(b.bohDate).toLocaleDateString('en-CA')`. */
-function bohCivilDateISO(bohDate: string): string | null {
-  const civil = parsePRDate(bohDate);
-  return civil ? civilToISO(civil) : null;
+/**
+ * "Put on hold in this session's day": the bill is one of this session's Payment Report bill rows, the same rows the
+ * Bills on Hold tile counts. Not the bill's own date (a 1:30 AM bill belongs to the evening before), and not "staged by
+ * this session" (a row already in the repository isn't re-staged, and submitting Bills early empties the staging list).
+ */
+export function onHoldThisSession(entry: { orderNo: string }, sessionBills: readonly { orderNo: string }[]): boolean {
+  return sessionBills.some((b) => b.orderNo === entry.orderNo);
 }
 
 export function eligibleBohEntries(
   entries: readonly BohEntry[],
   opts: EligibleBohOptions,
 ): EligibleBohEntry[] {
-  const { outlet, businessDate, includeToday = false, exactAmount } = opts;
+  const { outlet, sessionBills, includeToday = false, exactAmount } = opts;
   const requiresExact = exactAmount !== undefined && exactAmount > AMOUNT_EPSILON;
 
   return entries
     .filter((b) => b.outlet === outlet && b.status === 'open')
-    .filter((b) => includeToday || !businessDate || bohCivilDateISO(b.bohDate) !== businessDate)
+    .filter((b) => includeToday || !onHoldThisSession(b, sessionBills))
     .map((b) => {
       const eligible = !requiresExact || Math.abs(b.amount - exactAmount!) < AMOUNT_EPSILON;
       return {
         entry: b,
+        onHoldThisSession: onHoldThisSession(b, sessionBills),
         eligible,
         ineligibleReason: eligible
           ? null

@@ -74,10 +74,9 @@ export function BohClearModal({ session, request, onClose, onSaved }: ModalProps
       : null;
   const needsRrn = rrnRequired && !knownRrn;
 
-  const exactAmount = request.amount > 0.5 ? request.amount : undefined;
-
   useEffect(() => {
-    listEligibleBoh(session.meta.id, { includeToday, amount: exactAmount })
+    // The server ignores an amount under ₹0.50 (opened from the Bills on Hold tab: nothing to match).
+    listEligibleBoh(session.meta.id, { includeToday, amount: request.amount })
       .then((result) => {
         setEntries(result);
         // Opened from a specific repository row's own "Clear" button — put
@@ -89,7 +88,7 @@ export function BohClearModal({ session, request, onClose, onSaved }: ModalProps
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Failed to load BOH entries.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.meta.id, includeToday, exactAmount]);
+  }, [session.meta.id, includeToday, request.amount]);
 
   function toggle(entryId: string) {
     setError(null);

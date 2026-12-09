@@ -32,7 +32,7 @@
 
 import type { DashboardDTO, DashboardOpenAdvanceDTO, DashboardTipsPeriodDTO } from '@toit/contracts';
 import type { OutletCode } from '@toit/recon-core';
-import { advanceBalance, isAdvanceExhausted, OUTLET_NAMES, todayIsoIST } from '@toit/recon-core';
+import { advanceBalance, isAdvanceOpen, OUTLET_NAMES, overdueSubmissionDays, todayIsoIST } from '@toit/recon-core';
 import { getAdvanceStore, getBohStore, getSessionStore } from '../storage/index.js';
 import { buildBohAging } from './bohAging.js';
 import { buildOutletSubmissionDays, prevMonth } from './submissionCalendar.js';
@@ -97,13 +97,8 @@ export async function buildDashboard(outlet: OutletCode): Promise<DashboardDTO> 
     advanceStore.list(outlet),
     advanceStore.listApplications(outlet),
   ]);
-  // `status !== 'closed'`, not `=== 'open'` — defensive against a
-  // pre-existing row whose stored JSON predates that field, matching
-  // `eligibleAdvances()`'s own filter. Also excludes an advance that's
-  // fully applied (balance exhausted) but never explicitly closed — it has
-  // nothing left owing, so it doesn't belong on an "open advances" card.
   const openAdvancesList = advances
-    .filter((a) => a.status !== 'closed' && !isAdvanceExhausted(a, applications))
+    .filter((a) => isAdvanceOpen(a, applications))
     .map((a) => ({ advance: a, balance: advanceBalance(a, applications) }))
     .sort((a, b) => a.advance.eventDate.localeCompare(b.advance.eventDate));
   const openAdvances = {
@@ -132,5 +127,6 @@ export async function buildDashboard(outlet: OutletCode): Promise<DashboardDTO> 
     bohTotal,
     openAdvances,
     submissions,
+    overdueDays: overdueSubmissionDays([...submissions.previousMonthDays, ...submissions.days], today),
   };
 }

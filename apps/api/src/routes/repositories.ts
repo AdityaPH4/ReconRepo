@@ -11,7 +11,7 @@
 
 import type {
   AdvanceWithBalanceDTO,
-  BohEntryDTO,
+  BohListEntryDTO,
   CloseAdvanceRequest,
   EligibleAdvanceDTO,
   EligibleBohEntryDTO,
@@ -21,6 +21,7 @@ import {
   advanceBalance,
   eligibleAdvances,
   eligibleBohEntries,
+  isAdvanceOpen,
   todayIsoIST,
   type BohEntry,
   type OutletCode,
@@ -36,6 +37,16 @@ const REOPEN_WINDOW_DAYS = 7;
 function daysBetween(earlierIso: string, laterIso: string): number {
   const DAY_MS = 24 * 60 * 60 * 1000;
   return Math.round((Date.parse(`${laterIso}T00:00:00Z`) - Date.parse(`${earlierIso}T00:00:00Z`)) / DAY_MS);
+}
+
+/** Whole IST calendar days from `isoDate` (yyyy-mm-dd) to today — the one day count the reopen window and the TDS page's age use. */
+export function istDaysSince(isoDate: string, now = new Date()): number {
+  return daysBetween(isoDate, todayIsoIST(now));
+}
+
+/** Whether an admin can still undo a closure/clearance made at `closedAt`: the reopen routes refuse past this, and the lists send it so the page offers Reopen only when it would work. */
+export function withinReopenWindow(closedAt: string | null, now = new Date()): boolean {
+  return closedAt !== null && istDaysSince(todayIsoIST(new Date(closedAt)), now) <= REOPEN_WINDOW_DAYS;
 }
 
 async function loadSessionInScope(req: import('express').Request, sessionId: string) {
@@ -100,7 +111,12 @@ advancesRouter.get('/', async (req, res, next) => {
       getAdvanceStore().list(outlet),
       getAdvanceStore().listApplications(outlet),
     ]);
-    const withBalance = advances.map((advance) => ({ advance, balance: advanceBalance(advance, applications) }));
+    const withBalance = advances.map((advance) => ({
+      advance,
+      balance: advanceBalance(advance, applications),
+      isOpen: isAdvanceOpen(advance, applications),
+      canReopen: advance.status === 'closed' && withinReopenWindow(advance.closedAt),
+    }));
     res.json(withBalance satisfies AdvanceWithBalanceDTO[]);
   } catch (err) {
     next(err);
@@ -164,9 +180,8 @@ advancesRouter.post('/:id/reopen', requireAdmin, async (req, res, next) => {
       res.status(409).json({ error: 'This advance has no closed date on record.' });
       return;
     }
-    const closedCivilDate = todayIsoIST(new Date(advance.closedAt));
-    const ageDays = daysBetween(closedCivilDate, todayIsoIST());
-    if (ageDays > REOPEN_WINDOW_DAYS) {
+    if (!withinReopenWindow(advance.closedAt)) {
+      const ageDays = istDaysSince(todayIsoIST(new Date(advance.closedAt)));
       res.status(409).json({
         error: `This advance was closed ${ageDays} days ago — reopening is only allowed within ${REOPEN_WINDOW_DAYS} days of closing.`,
       });
@@ -215,7 +230,7 @@ bohRouter.get('/eligible', async (req, res, next) => {
     const includeToday = req.query.includeToday === 'true';
     const eligible = eligibleBohEntries(combined, {
       outlet,
-      businessDate: session.meta.businessDate,
+      sessionBills: session.result.bills,
       includeToday,
       exactAmount: amount,
     });
@@ -245,7 +260,8 @@ bohRouter.get('/', async (req, res, next) => {
       outlet === null
         ? (await Promise.all(OUTLET_CODES.map((code) => getBohStore().list(code)))).flat()
         : await getBohStore().list(outlet);
-    res.json(entries satisfies BohEntryDTO[]);
+    const rows = entries.map((e) => ({ ...e, canReopen: e.status === 'cleared' && withinReopenWindow(e.clearedAt) }));
+    res.json(rows satisfies BohListEntryDTO[]);
   } catch (err) {
     next(err);
   }
@@ -272,9 +288,8 @@ bohRouter.post('/:id/reopen', requireAdmin, async (req, res, next) => {
       res.status(409).json({ error: 'This bill has no cleared date on record.' });
       return;
     }
-    const clearedCivilDate = todayIsoIST(new Date(entry.clearedAt));
-    const ageDays = daysBetween(clearedCivilDate, todayIsoIST());
-    if (ageDays > REOPEN_WINDOW_DAYS) {
+    if (!withinReopenWindow(entry.clearedAt)) {
+      const ageDays = istDaysSince(todayIsoIST(new Date(entry.clearedAt)));
       res.status(409).json({
         error: `This bill was cleared ${ageDays} days ago — reopening is only allowed within ${REOPEN_WINDOW_DAYS} days of clearing.`,
       });
