@@ -300,9 +300,13 @@ export function emptyJustificationState(): JustificationState {
  * `buildPinelabsItems`/`buildHdfcUpiItems` — never stored — so the UI and the
  * submit gate always key against the same `targetKey`/`globalId` scheme.
  */
+/** Which list on the tab a row sits in. */
+export type RowBucket = 'onlyPOS' | 'onlyTerm' | 'mismatch' | 'dupRRN' | 'amexDup' | 'amexDupTerm';
+
 export interface ResolvableItem {
   /** Legacy scheme: `POS-N`/`PL-N`/`MM-N`/`DUP-N`/`ADP-N`/`ADPL-N` (Pinelabs), `UPOS-N`/`USTMT-N`/`UMM-N`/`UDUP-N` (HDFC-UPI), `L…` (HDFC Link), `DG…` (Digitory). */
   globalId: string;
+  bucket: RowBucket;
   targetKey: string;
   /** Positive = excess (terminal/statement side has more), negative = shortage. */
   diff: number;

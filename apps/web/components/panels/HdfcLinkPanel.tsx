@@ -19,26 +19,9 @@
  * an uploaded Digitory Report (`DGPOS-N`/`DGSTMT-N`/`DGMM-N`/`DGDUP-N`).
  */
 
-import type { Jsonified } from '@toit/contracts';
-import type {
-  CompletenessResult,
-  JustificationEntry,
-  MatchResult,
-  PaymentLinkRow,
-  PRRow,
-  ResolvableItem,
-  SquareOffMap,
-} from '@toit/recon-core/display';
-import {
-  isMaterial,
-  buildDigitoryItems,
-  buildHdfcLinkItems,
-  digitoryCompleteness,
-  fmt,
-  fmtDate,
-  hdfcLinkCompleteness,
-  isSquareOffResolved,
-} from '@toit/recon-core/display';
+import type { Jsonified, RowBucket, RowPanel, RowState } from '@toit/contracts';
+import type { MatchResult, PaymentLinkRow, PRRow } from '@toit/recon-core/display';
+import { fmt, fmtDate } from '@toit/recon-core/display';
 import { useMemo, useState } from 'react';
 import { useJustification } from '@/components/justification/JustificationProvider';
 import { RemarkCell } from '@/components/justification/RemarkCell';
@@ -57,7 +40,7 @@ interface BucketRow {
   pr: number | null;
   statement: number | null;
   diff: number | null;
-  item: ResolvableItem;
+  item: RowState;
 }
 
 /** What differs between the HDFC Link and Digitory panels. */
@@ -67,12 +50,8 @@ interface Scheme {
   key: string;
   /** The uploaded file's side. */
   other: string;
-  buildItems: (stmt: never) => ResolvableItem[];
-  completeness: (
-    stmt: never,
-    entries: readonly JustificationEntry[],
-    squareOff: SquareOffMap,
-  ) => CompletenessResult | null;
+  /** This tab's rows as the server judges them (`session.rows`). */
+  panel: (rows: { hdfcLink: RowPanel | null; digitory: RowPanel | null }) => RowPanel | null;
 }
 
 export function HdfcLinkPanel({ linkStmt }: { linkStmt: Jsonified<MatchResult<PaymentLinkRow>> }) {
@@ -84,8 +63,7 @@ export function HdfcLinkPanel({ linkStmt }: { linkStmt: Jsonified<MatchResult<Pa
         source: 'hdfc_link_stmt',
         key: 'SG Txn ID',
         other: 'Statement',
-        buildItems: buildHdfcLinkItems,
-        completeness: hdfcLinkCompleteness,
+        panel: (rows) => rows.hdfcLink,
       }}
     />
   );
@@ -100,8 +78,7 @@ export function DigitoryPanel({ digitoryStmt }: { digitoryStmt: Jsonified<MatchR
         source: 'digitory_stmt',
         key: 'Auth Code',
         other: 'Digitory Report',
-        buildItems: buildDigitoryItems,
-        completeness: digitoryCompleteness,
+        panel: (rows) => rows.digitory,
       }}
     />
   );
@@ -120,36 +97,17 @@ function StmtPanel({
   const { session } = useJustification();
   const [sub, setSub] = useState<SubTab>('unreconciled');
 
-  const mismatched = useMemo(
-    () => linkStmt.reconRows.filter((x) => isMaterial(x.diff ?? 0)),
-    [linkStmt.reconRows],
-  );
-  const matched = useMemo(
-    () => linkStmt.reconRows.filter((x) => !isMaterial(x.diff ?? 0)),
-    [linkStmt.reconRows],
-  );
-  const { buildItems } = scheme;
-  const allItems = useMemo(() => buildItems(linkStmt as never), [buildItems, linkStmt]);
-
+  // Which rows matched, each exception row's state and the open count are the server's.
+  const panel = scheme.panel(session.rows)!;
+  const matchedSet = useMemo(() => new Set(panel.reconciledIdx), [panel.reconciledIdx]);
+  const mismatched = linkStmt.reconRows.filter((_, i) => !matchedSet.has(i));
+  const matched = linkStmt.reconRows.filter((_, i) => matchedSet.has(i));
   const items = useMemo(() => {
-    let cursor = 0;
-    const take = (n: number) => {
-      const slice = allItems.slice(cursor, cursor + n);
-      cursor += n;
-      return slice;
-    };
-    return {
-      onlyPOS: take(linkStmt.onlyPOS.length),
-      onlyTerm: take(linkStmt.onlyTerm.length),
-      mismatch: take(mismatched.length),
-      dupRRN: take(linkStmt.dupRRN.length),
-    };
-  }, [allItems, linkStmt, mismatched.length]);
+    const of = (b: RowBucket) => panel.rows.filter((r) => r.bucket === b);
+    return { onlyPOS: of('onlyPOS'), onlyTerm: of('onlyTerm'), mismatch: of('mismatch'), dupRRN: of('dupRRN') };
+  }, [panel.rows]);
 
-  const rowFadeStyle = (globalId: string): { opacity: number } | undefined =>
-    isSquareOffResolved(session.justification.squareOff, globalId, allItems, session.justification.entries)
-      ? { opacity: 0.55 }
-      : undefined;
+  const rowFadeStyle = (row: RowState): { opacity: number } | undefined => (row.squaredResolved ? { opacity: 0.55 } : undefined);
 
   const buckets: Array<{ label: string; rows: BucketRow[] }> = [
     {
@@ -213,24 +171,10 @@ function StmtPanel({
       })),
     },
   ];
-  // The bucket table below always lists every row structurally, resolved or
-  // not (matches `HdfcUpiPanel` — a remarked/squared-off row stays visible,
-  // just faded); `totalUnreconciled` describes that. The sub-tab badge,
-  // though, is the live "still needs action" figure — `hdfcLinkCompleteness`'s
-  // `unresolvedCount` covers onlyPOS/onlyTerm/mismatch, plus a live
-  // dupRRN-unresolved count since the completeness check never includes
-  // that bucket (see `items.ts`'s own `dupRRN` doc comment).
-  const totalUnreconciled = buckets.reduce((s, b) => s + b.rows.length, 0);
-  const linkCompleteness = scheme.completeness(
-    linkStmt as never,
-    session.justification.entries,
-    session.justification.squareOff,
-  );
-  const dupRRNUnresolved = items.dupRRN.filter(
-    (item) =>
-      !session.justification.entries.some((e) => e.source === scheme.source && e.targetKey === item.targetKey),
-  ).length;
-  const liveUnresolvedCount = (linkCompleteness?.unresolvedCount ?? 0) + dupRRNUnresolved;
+  // The table lists every row, resolved or not (a remarked/squared-off row stays, faded). The badge is the server's
+  // open count — the same one the Submit check blocks on.
+  const totalUnreconciled = buckets.flatMap((b) => b.rows).length;
+  const liveUnresolvedCount = panel.openRows;
 
   return (
     <div className="panel">
@@ -289,7 +233,7 @@ function StmtPanel({
                           </td>
                         </tr>
                         {bucket.rows.map((r) => (
-                          <tr key={r.key} style={rowFadeStyle(r.item.globalId)}>
+                          <tr key={r.key} style={rowFadeStyle(r.item)}>
                             <td className="whitespace-nowrap">
                               <span className={`tag ${r.tagClass}`}>{r.tagLabel}</span>{' '}
                               <span className="mono text-ink-3 text-tiny">{r.item.globalId}</span>
@@ -307,7 +251,7 @@ function StmtPanel({
                               {r.diff === null ? '—' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}
                             </td>
                             <td>
-                              <RemarkCell source={scheme.source} item={r.item} allItems={allItems} />
+                              <RemarkCell source={scheme.source} row={r.item} />
                             </td>
                           </tr>
                         ))}

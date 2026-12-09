@@ -15,9 +15,11 @@ import { randomUUID } from 'node:crypto';
 import type {
   AddBohStagingRequest,
   AddJustificationEntryRequest,
+  AdvanceApplyPreviewDTO,
   ApplyAdvanceRequest,
   ClearBohRequest,
   ExplainedItemDTO,
+  ExplanationGroupDTO,
   RecordAdvanceRequest,
   RecordTdsRequest,
   SessionDTO,
@@ -36,6 +38,8 @@ import {
   buildPinelabsItems,
   canSubmit,
   collectExplained,
+  gateInputFromSession,
+  rowPanel,
   isAdvanceClosed,
   isAdvanceExhausted,
   isSquareOffGroupKey,
@@ -59,6 +63,7 @@ import {
   type PaymentLinkRow,
   type PRRow,
   type ResolvableItem,
+  type StatusTab,
   type SubmissionModule,
   type TdsEntry,
 } from '@toit/recon-core';
@@ -530,10 +535,77 @@ export interface AdvanceContext {
  * MULTIPLE `AdvanceApplication` rows, one per advance, all sharing the same
  * `targetKey`.
  */
+/**
+ * The shortage an advance is applied against, worked out here from the row, the square-off group or the tab — never
+ * taken from the page, which used to send its own figure and could size the Unused Cover Charge wrongly.
+ */
+function shortageFor(
+  state: JustificationState,
+  targetKey: string | null,
+  allItems: readonly ResolvableItem[],
+  tabShortage: number | null,
+): number | null {
+  if (targetKey === null) return tabShortage;
+  const net = isSquareOffGroupKey(targetKey)
+    ? squareOffNetByGroupKey(state.squareOff, targetKey, allItems)
+    : (allItems.find((i) => i.targetKey === targetKey)?.diff ?? null);
+  return net !== null && net < -AMOUNT_EPSILON ? -net : null;
+}
+
+const TAB_OF_SOURCE: Partial<Record<string, StatusTab>> = { cash: 'cash', upi: 'upi', bank: 'bank', hdfc_link: 'hdfcLink', digitory: 'digitory' };
+
+/** What's still short on a drawer tab (its remarks included) — what an advance applied from that tab is measured against. */
+export function tabShortage(session: SessionDTO, source: string): number | null {
+  const tab = TAB_OF_SOURCE[source];
+  if (!tab) return null;
+  const s = computeSubmitGate(session).tabs[tab];
+  return s.hasSummary && s.leftover < -AMOUNT_EPSILON ? -s.leftover : null;
+}
+
+/**
+ * What applying these advances would do, without saving — the advance pop-up shows this as the operator ticks, so the
+ * totals, the unused cover charge and whether Apply is allowed are all this server's own `applyAdvance` decision.
+ */
+export function previewApplyAdvance(
+  state: JustificationState,
+  req: ApplyAdvanceRequest,
+  ctx: Parameters<typeof applyAdvance>[2],
+): AdvanceApplyPreviewDTO {
+  const shortage = shortageFor(state, req.targetKey ?? null, ctx.allItems, ctx.tabShortage);
+  const picked = [...new Set(req.advanceIds)].map((id) => ctx.advances.find((a) => a.id === id)).filter((a) => a !== undefined);
+  const selectedTotal = picked.reduce((t, a) => t + advanceBalance(a, ctx.applications), 0);
+  let unused = 0;
+  let error: string | null = picked.length ? null : 'Select at least one advance to apply.';
+  if (!error) {
+    try {
+      const after = applyAdvance(state, req, ctx);
+      unused = after.entries.slice(state.entries.length).find((e) => e.remark === 'Unused Cover Charge')?.amount ?? 0;
+    } catch (err) {
+      if (!(err instanceof JustificationError)) throw err;
+      error = err.message;
+    }
+  }
+  const gap = shortage === null ? 0 : selectedTotal - unused - shortage;
+  return {
+    shortage,
+    selectedTotal,
+    unused,
+    match: shortage === null ? 'open' : Math.abs(gap) < AMOUNT_EPSILON ? 'exact' : gap < 0 ? 'short' : 'over',
+    gap: Math.abs(gap),
+    canApply: error === null,
+    error,
+  };
+}
+
 export function applyAdvance(
   state: JustificationState,
   req: ApplyAdvanceRequest,
-  ctx: { sessionId: string; allItems: readonly ResolvableItem[] } & AdvanceContext,
+  ctx: {
+    sessionId: string;
+    allItems: readonly ResolvableItem[];
+    /** What's still short on the tab it was applied from (`tabShortage()`); used when it isn't applied to a row. */
+    tabShortage: number | null;
+  } & AdvanceContext,
 ): JustificationState {
   const advanceIds = [...new Set(req.advanceIds)];
   if (advanceIds.length === 0) throw new JustificationError('Select at least one advance to apply.');
@@ -568,12 +640,16 @@ export function applyAdvance(
   // A cover charge can be redeemed for less than was paid (₹1,000 collected, ₹900 used): the extra over the
   // shortage becomes "Unused Cover Charge" automatically. Only a cover charge may be left partly unused.
   const coverBalance = balances.reduce((s, b, i) => s + (advances[i]!.isCoverCharge ? b : 0), 0);
-  const shortage = req.shortageAmount && req.shortageAmount > 0 ? req.shortageAmount : null;
+  const shortage = shortageFor(state, req.targetKey ?? null, ctx.allItems, ctx.tabShortage);
   const surplus = shortage === null ? 0 : totalAmount - shortage;
   if (req.targetKey && surplus >= AMOUNT_EPSILON && surplus - coverBalance >= AMOUNT_EPSILON) {
     throw new JustificationError(
       `The selected advances come to ₹${totalAmount.toFixed(2)}, ₹${surplus.toFixed(2)} more than the shortage. Only a cover charge can be left partly unused.`,
     );
+  }
+  // On a row or square-off group the selection must cover the shortage (it used to be only the page that checked).
+  if (req.targetKey && shortage !== null && shortage - totalAmount >= AMOUNT_EPSILON) {
+    throw new JustificationError(`Selected total ₹${totalAmount.toFixed(2)} does not cover the shortage of ₹${shortage.toFixed(2)}.`);
   }
   const unused = surplus >= AMOUNT_EPSILON ? Math.min(surplus, coverBalance) : 0;
 
@@ -813,40 +889,68 @@ function explainedEntries(session: SessionDTO) {
 }
 
 export function computeSubmitGate(session: SessionDTO): SubmitGateDTO {
-  const pinelabs = session.result.pinelabs as unknown as PinelabsResult;
-  const upiHdfc = session.result.upiHdfc as unknown as MatchResult<HdfcStatementRow> | null;
-  const linkStmt = session.result.linkStmt as unknown as MatchResult<PaymentLinkRow> | null;
-  const digitoryStmt = session.result.digitoryStmt as unknown as MatchResult<PRRow> | null | undefined;
+  // A draft session's own "Advance Applied" entries always point at a
+  // draft application recorded in the same request that created them (see
+  // `applyAdvance` above) — nothing committed is relevant to the orphan
+  // check until submit, at which point the session is locked anyway. Once
+  // the 'advances' module itself has been partially-submitted, its
+  // draftApplications are cleared (moved to the repository — see
+  // `planModuleCommit`/`removeCommittedFromState`), so this orphan check
+  // would otherwise flag every one of its own now-committed entries as
+  // orphaned; the blocker itself is suppressed once `submittedModules`
+  // includes `'advances'`, and frontend display always prefers a
+  // "submitted" badge over `perSource.advances` once a module is locked,
+  // so this stale `false` is never actually seen.
+  return canSubmit(gateInputFromSession(session, session.justification.draftApplications));
+}
 
-  return canSubmit({
-    pinelabs,
-    upiHdfc,
-    linkStmt,
-    digitoryStmt,
-    justification: session.justification,
-    grandDiff: session.frs.grandDiff,
-    hasSummary: session.summaryData !== null,
-    cashDiff: session.totals.cash.diff ?? 0,
-    bankDiff: session.totals.bank.diff ?? 0,
-    hdfcLinkDiff: session.totals.hdfcLink.diff ?? 0,
-    digitoryDiff: session.totals.digitory?.diff ?? null,
-    hdfcAggregateDiff: session.totals.hdfcUpi.diff ?? 0,
-    kotakDiff: session.totals.kotakUpi.diff ?? 0,
-    // A draft session's own "Advance Applied" entries always point at a
-    // draft application recorded in the same request that created them (see
-    // `applyAdvance` above) — nothing committed is relevant to the orphan
-    // check until submit, at which point the session is locked anyway. Once
-    // the 'advances' module itself has been partially-submitted, its
-    // draftApplications are cleared (moved to the repository — see
-    // `planModuleCommit`/`removeCommittedFromState`), so this orphan check
-    // would otherwise flag every one of its own now-committed entries as
-    // orphaned; the blocker itself is suppressed once `submittedModules`
-    // (below) includes `'advances'`, and frontend display always prefers a
-    // "submitted" badge over `perSource.advances` once a module is locked,
-    // so this stale `false` is never actually seen.
-    applications: session.justification.draftApplications,
-    submittedModules: session.meta.submittedModules ?? [],
-  });
+/** Each row-level tab's exception rows as the server judges them — the page only displays these. */
+function rowPanels(session: SessionDTO, gate: SubmitGateDTO): SessionDTO['rows'] {
+  const r = session.result as unknown as {
+    pinelabs: PinelabsResult;
+    upiHdfc: MatchResult<HdfcStatementRow> | null;
+    linkStmt: MatchResult<PaymentLinkRow> | null;
+    digitoryStmt?: MatchResult<PRRow> | null;
+  };
+  const { entries, squareOff } = session.justification;
+  const of = (source: string) => entries.filter((e) => e.source === source);
+  return {
+    pinelabs: rowPanel(buildPinelabsItems(r.pinelabs), of('pinelabs'), squareOff, r.pinelabs.reconRows, gate.pinelabsOpenRows),
+    upiHdfc: r.upiHdfc
+      ? rowPanel(buildHdfcUpiItems(r.upiHdfc), of('upi_hdfc'), squareOff, r.upiHdfc.reconRows, gate.tabs.upi.openRows)
+      : null,
+    hdfcLink: r.linkStmt
+      ? rowPanel(buildHdfcLinkItems(r.linkStmt), of('hdfc_link_stmt'), squareOff, r.linkStmt.reconRows, gate.tabs.hdfcLink.openRows)
+      : null,
+    digitory: r.digitoryStmt
+      ? rowPanel(buildDigitoryItems(r.digitoryStmt), of('digitory_stmt'), squareOff, r.digitoryStmt.reconRows, gate.tabs.digitory.openRows)
+      : null,
+  };
+}
+
+/**
+ * Everything the server works out for a day on top of the engine's result — the Submit check, the explanation list
+ * and each tab's rows. Every reply that carries a day goes through here, so the page never has to work any of it out.
+ */
+export function withFigures<T extends SessionDTO>(session: T): T {
+  const submitGate = computeSubmitGate(session);
+  const explanation = buildExplanationItems(session);
+  return { ...session, submitGate, explanation, explanationGroups: explanationGroups(explanation), rows: rowPanels(session, submitGate) };
+}
+
+/** The FRS's Explanation of Excess / Shortage tables: each side grouped by remark, in first-seen order, with subtotals. */
+function explanationGroups(items: ExplainedItemDTO[]): SessionDTO['explanationGroups'] {
+  const bySide = (side: 'excess' | 'shortage') => {
+    const groups = new Map<string, ExplanationGroupDTO>();
+    for (const x of items.filter((i) => i.side === side)) {
+      const g = groups.get(x.remark) ?? { remark: x.remark, total: 0, rows: [] };
+      g.rows.push(x);
+      g.total += Math.abs(x.diff);
+      groups.set(x.remark, g);
+    }
+    return [...groups.values()];
+  };
+  return { excess: bySide('excess'), shortage: bySide('shortage') };
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -914,7 +1018,7 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
   };
   // How each row looks on screen, by `${source}|${targetKey}`. Which entries count, and for how much, comes from
   // `collectExplained` below — the same list the submit gate and the snapshot use — so the tiles always add up.
-  type Look = Omit<ExplainedItemDTO, 'remark' | 'diff'>;
+  type Look = Omit<ExplainedItemDTO, 'side' | 'remark' | 'diff'>;
   const looks = new Map<string, Look>();
   const put = (source: string, key: string, look: Look) => {
     if (!looks.has(`${source}|${key}`)) looks.set(`${source}|${key}`, look);
@@ -1059,11 +1163,12 @@ export function buildExplanationItems(session: SessionDTO): ExplainedItemDTO[] {
   const entryById = new Map(session.justification.entries.map((e) => [e.id, e]));
   return explainedEntries(session).map((x) => {
     const signed = { plAmt: x.diff > 0 ? x.diff : 0, prAmt: x.diff < 0 ? -x.diff : 0, diff: x.diff };
+    const side = x.diff > AMOUNT_EPSILON ? 'excess' : x.diff < -AMOUNT_EPSILON ? 'shortage' : 'none';
     const look = x.targetKey === null ? undefined : looks.get(`${x.source}|${x.targetKey}`);
-    if (look) return { ...look, remark: x.remark, diff: x.diff };
+    if (look) return { ...look, side, remark: x.remark, diff: x.diff };
     // Square-off residuals and the Cash/UPI/Bank/HDFC Link/Digitory tabs: `x.label` is already the tab's name.
     const e = entryById.get(x.entryId);
     const label = e?.description || (e?.billNo ? `Bill: ${e.billNo}${e.reason ? ` — ${e.reason}` : ''}` : '') || x.remark;
-    return { source: x.label, remark: x.remark, label, orderNo: x.orderNo, rrn: e?.rrn || x.rrn, ...signed };
+    return { side, source: x.label, remark: x.remark, label, orderNo: x.orderNo, rrn: e?.rrn || x.rrn, ...signed };
   });
 }

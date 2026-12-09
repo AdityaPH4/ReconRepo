@@ -12,6 +12,7 @@ import type {
   AdvanceDTO,
   AdvanceWithBalanceDTO,
   ApiErrorDTO,
+  AdvanceApplyPreviewDTO,
   ApplyAdvanceRequest,
   ApprovalRequestDTO,
   BohEntryDTO,
@@ -172,6 +173,11 @@ export function recordAdvance(sessionId: string, body: RecordAdvanceRequest): Pr
 
 export function applyAdvance(sessionId: string, body: ApplyAdvanceRequest): Promise<SessionDTO> {
   return postJson(justificationUrl(sessionId, '/advances/apply'), body);
+}
+
+/** What Apply would do with this selection — totals, unused cover charge, whether it's allowed — decided by the server. */
+export function previewApplyAdvance(sessionId: string, body: ApplyAdvanceRequest): Promise<AdvanceApplyPreviewDTO> {
+  return postJson(justificationUrl(sessionId, '/advances/apply-preview'), body);
 }
 
 export function addBohStaging(sessionId: string, body: AddBohStagingRequest): Promise<SessionDTO> {

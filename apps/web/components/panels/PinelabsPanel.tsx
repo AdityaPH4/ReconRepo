@@ -15,17 +15,9 @@
  * table.
  */
 
-import type { Jsonified } from '@toit/contracts';
-import type { PinelabsResult, ResolvableItem } from '@toit/recon-core/display';
-import {
-  AMOUNT_EPSILON,
-  isMaterial,
-  buildPinelabsItems,
-  fmt,
-  fmtDate,
-  isSquareOffResolved,
-  pinelabsCompleteness,
-} from '@toit/recon-core/display';
+import type { Jsonified, RowBucket, RowState } from '@toit/contracts';
+import type { PinelabsResult } from '@toit/recon-core/display';
+import { AMOUNT_EPSILON, fmt, fmtDate } from '@toit/recon-core/display';
 import { useMemo, useState } from 'react';
 import { useJustification } from '@/components/justification/JustificationProvider';
 import { RemarkCell } from '@/components/justification/RemarkCell';
@@ -47,7 +39,7 @@ interface BucketRow {
   plAmt: number | null;
   prAmt: number | null;
   diff: number | null;
-  item: ResolvableItem;
+  item: RowState;
 }
 
 export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
@@ -55,55 +47,29 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
   const [sub, setSub] = useState<SubTab>('unreconciled');
   const [search, setSearch] = useState('');
 
-  // A row counts as reconciled if it ties within tolerance, or if it is a
-  // Manual APOS row the engine auto-squared-off.
-  const isReconciled = (x: ReconRow) =>
-    !isMaterial(x.diff ?? 0) || x.squaredOff;
-
-  const reconciled = useMemo(
-    () => pinelabs.reconRows.filter(isReconciled),
-    [pinelabs.reconRows],
-  );
-  const mismatched = useMemo(
-    () => pinelabs.reconRows.filter((x) => !isReconciled(x)),
-    [pinelabs.reconRows],
-  );
-
-  const allItems = useMemo(() => buildPinelabsItems(pinelabs as never), [pinelabs]);
+  // Which rows are reconciled, each exception row's state and the open count are the server's (`session.rows.pinelabs`).
+  const panel = session.rows.pinelabs;
+  const reconciledSet = useMemo(() => new Set(panel.reconciledIdx), [panel.reconciledIdx]);
+  const reconciled = pinelabs.reconRows.filter((_, i) => reconciledSet.has(i));
+  const mismatched = pinelabs.reconRows.filter((_, i) => !reconciledSet.has(i));
   const items = useMemo(() => {
-    let cursor = 0;
-    const take = (n: number) => {
-      const slice = allItems.slice(cursor, cursor + n);
-      cursor += n;
-      return slice;
-    };
+    const of = (b: RowBucket) => panel.rows.filter((r) => r.bucket === b);
     return {
-      onlyPOS: take(pinelabs.onlyPOS.length),
-      onlyTerm: take(pinelabs.onlyTerm.length),
-      mismatch: take(mismatched.length),
-      dupRRN: take(pinelabs.dupRRN.length),
-      amexDup: take(pinelabs.amexDup.length),
-      amexDupTerm: take(pinelabs.amexDupTerm.length),
+      onlyPOS: of('onlyPOS'),
+      onlyTerm: of('onlyTerm'),
+      mismatch: of('mismatch'),
+      dupRRN: of('dupRRN'),
+      amexDup: of('amexDup'),
+      amexDupTerm: of('amexDupTerm'),
     };
-  }, [allItems, pinelabs, mismatched.length]);
+  }, [panel.rows]);
 
   const q = search.trim().toLowerCase();
   const hit = (...fields: Array<string | number | null | undefined>) =>
     !q || fields.some((f) => String(f ?? '').toLowerCase().includes(q));
 
-  // Live, entries-aware count — a structural row count fixed at upload time
-  // never shrinks as remarks/square-offs resolve rows; `unresolvedCount` is
-  // the same figure the submit gate itself uses (see `canSubmit`'s `plOk`).
-  const plCompleteness = pinelabsCompleteness(
-    pinelabs as never,
-    session.justification.entries,
-    session.justification.squareOff,
-  );
-  const outstandingCount = plCompleteness.unresolvedCount;
-  const rowFadeStyle = (globalId: string): { opacity: number } | undefined =>
-    isSquareOffResolved(session.justification.squareOff, globalId, allItems, session.justification.entries)
-      ? { opacity: 0.55 }
-      : undefined;
+  const outstandingCount = panel.openRows;
+  const rowFadeStyle = (row: RowState): { opacity: number } | undefined => (row.squaredResolved ? { opacity: 0.55 } : undefined);
 
   const buckets: Array<{ label: string; rows: BucketRow[] }> = [
     {
@@ -246,7 +212,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
           onClick={() => setSub('reconciled')}
         >
           Reconciled
-          <span className="badge badge-ok">{reconciled.length + pinelabs.amexOk.length}</span>
+          <span className="badge badge-ok">{session.counts.pinelabs.reconciled}</span>
         </button>
       </div>
 
@@ -293,7 +259,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
                           </td>
                         </tr>
                         {bucket.rows.map((r) => (
-                          <tr key={r.key} style={rowFadeStyle(r.item.globalId)}>
+                          <tr key={r.key} style={rowFadeStyle(r.item)}>
                             <td className="whitespace-nowrap">
                               <span className={`tag ${r.tagClass}`}>{r.tagLabel}</span>{' '}
                               <span className="mono text-ink-3 text-tiny">{r.item.globalId}</span>
@@ -308,7 +274,7 @@ export function PinelabsPanel({ pinelabs }: { pinelabs: PL }) {
                               {r.diff === null ? '—' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}
                             </td>
                             <td>
-                              <RemarkCell source="pinelabs" item={r.item} allItems={allItems} />
+                              <RemarkCell source="pinelabs" row={r.item} />
                             </td>
                           </tr>
                         ))}

@@ -18,17 +18,8 @@
  */
 
 import { useState } from 'react';
-import type { ExplainedItemDTO, FrsRowDTO, PinelabsBreakdownDTO, SessionDTO } from '@toit/contracts';
-import {
-  AMOUNT_EPSILON,
-  SUBMISSION_MODULE_LABELS,
-  THRESHOLD,
-  digitoryCompleteness,
-  entryNet,
-  fmt,
-  hdfcLinkCompleteness,
-  hdfcUpiCompleteness,
-} from '@toit/recon-core/display';
+import type { ExplanationGroupDTO, FrsRowDTO, PinelabsBreakdownDTO, SessionDTO } from '@toit/contracts';
+import { AMOUNT_EPSILON, SUBMISSION_MODULE_LABELS, fmt } from '@toit/recon-core/display';
 import { reportUrl, snapshotUrl } from '@/lib/api';
 import { PartialSubmitModal } from './justification/PartialSubmitModal';
 
@@ -39,13 +30,12 @@ export function FinalReconSummary({
   session: SessionDTO;
   onSessionUpdate: (session: SessionDTO) => void;
 }) {
-  const { frs, submitGate, meta, pinelabsBreakdown, explanation, totals, justification } = session;
+  const { frs, submitGate, meta, pinelabsBreakdown, explanationGroups } = session;
   const [showSubmitModal, setShowSubmitModal] = useState(false);
 
-  const excessItems = explanation.filter((x) => x.diff > AMOUNT_EPSILON);
-  const shortItems = explanation.filter((x) => x.diff < -AMOUNT_EPSILON);
-  const totalExcess = excessItems.reduce((s, x) => s + x.diff, 0);
-  const totalShortage = shortItems.reduce((s, x) => s + Math.abs(x.diff), 0);
+  // The lists and their totals are the server's — the same figures Net unexplained is worked out from (PUNT 7 Dec).
+  const totalExcess = submitGate.explainedExcess;
+  const totalShortage = submitGate.explainedShortage;
 
   const locked = meta.status === 'submitted';
   const lockedModules = meta.submittedModules ?? [];
@@ -59,13 +49,13 @@ export function FinalReconSummary({
 
       <ExplanationSection
         title="Explanation of Excess"
-        items={excessItems}
+        groups={explanationGroups.excess}
         total={totalExcess}
         colorClass="diff-excess"
       />
       <ExplanationSection
         title="Explanation of Shortage"
-        items={shortItems}
+        groups={explanationGroups.shortage}
         total={totalShortage}
         colorClass="diff-short"
       />
@@ -310,16 +300,15 @@ function PinelabsBreakdown({ breakdown }: { breakdown: PinelabsBreakdownDTO }) {
 
 function ExplanationSection({
   title,
-  items,
+  groups,
   total,
   colorClass,
 }: {
   title: string;
-  items: ExplainedItemDTO[];
+  groups: ExplanationGroupDTO[];
   total: number;
   colorClass: string;
 }) {
-  const groups = groupByRemark(items);
 
   return (
     <div className="frs-section">
@@ -386,117 +375,22 @@ function ExplanationSection({
   );
 }
 
-function groupByRemark(items: ExplainedItemDTO[]): Array<{ remark: string; rows: ExplainedItemDTO[]; total: number }> {
-  const map = new Map<string, { remark: string; rows: ExplainedItemDTO[]; total: number }>();
-  for (const x of items) {
-    const existing = map.get(x.remark);
-    if (existing) {
-      existing.rows.push(x);
-      existing.total += Math.abs(x.diff);
-    } else {
-      map.set(x.remark, { remark: x.remark, rows: [x], total: Math.abs(x.diff) });
-    }
-  }
-  return [...map.values()];
-}
-
 // ── Source reconciliation status ────────────────────────────────────────────
 
 function SourceStatusSection({ session }: { session: SessionDTO }) {
-  const { submitGate, totals, justification, result } = session;
-
-  const cashDiff = totals.cash.diff ?? 0;
-  const cashResidual = cashDiff - entryNet(justification.entries, 'cash');
-
-  // Once an HDFC statement exists, the "unexplained" figure must be the same
-  // count-based completeness net the submit gate itself uses
-  // (`hdfcUpiCompleteness().netDiff`), not the aggregate drawer-vs-PR diff —
-  // otherwise this caption can show a materially different number than what
-  // `submitGate.perSource.upi` actually gated on.
-  const hdfcCompleteness = hdfcUpiCompleteness(result.upiHdfc as never, justification.entries, justification.squareOff);
-  const hdfcDiff = hdfcCompleteness ? hdfcCompleteness.netDiff : (totals.hdfcUpi.diff ?? 0);
-  const kotakDiff = totals.kotakUpi.diff ?? 0;
-  const upiDiff = hdfcDiff + kotakDiff;
-  const upiResidual = upiDiff - entryNet(justification.entries, 'upi');
-
-  const bankDiff = totals.bank.diff ?? 0;
-  const bankResidual = bankDiff - entryNet(justification.entries, 'bank');
-
-  // Same reasoning as HDFC Static UPI above: once a Payment Link report
-  // exists, the "unexplained" figure must be the count-based completeness
-  // net the submit gate itself uses, not the aggregate drawer-vs-PR diff.
-  const linkCompleteness = hdfcLinkCompleteness(result.linkStmt as never, justification.entries, justification.squareOff);
-  const hdfcLinkDiff = linkCompleteness ? linkCompleteness.netDiff : (totals.hdfcLink.diff ?? 0);
-  const hdfcLinkResidual = hdfcLinkDiff - entryNet(justification.entries, 'hdfc_link');
-
-  const dgCompleteness = digitoryCompleteness(result.digitoryStmt as never, justification.entries, justification.squareOff);
-  const digitoryDiff = dgCompleteness ? dgCompleteness.netDiff : (totals.digitory?.diff ?? 0);
-  const digitoryResidual = digitoryDiff - entryNet(justification.entries, 'digitory');
-
+  // Each tab's ✓/✗ and its words are one server status (`submitGate.tabs`), so they can't contradict each other.
+  const { perSource, tabs } = session.submitGate;
   const tags = [
     {
-      ok: submitGate.perSource.pinelabs,
+      ok: perSource.pinelabs,
       label: 'Pinelabs',
-      detail: submitGate.perSource.pinelabs ? 'All items explained' : 'Items still need a remark or square-off',
+      detail: perSource.pinelabs ? 'All items explained' : 'Items still need a remark or square-off',
     },
-    {
-      ok: submitGate.perSource.cash,
-      label: 'Cash',
-      detail:
-        Math.abs(cashDiff) < AMOUNT_EPSILON
-          ? 'Balanced'
-          : Math.abs(cashDiff) <= THRESHOLD
-            ? `Within ₹${THRESHOLD} threshold`
-            : `Unexplained: ${fmt(Math.abs(cashResidual))}`,
-    },
-    {
-      ok: submitGate.perSource.upi,
-      label: 'HDFC / Kotak UPI',
-      detail:
-        totals.hdfcUpi.summaryTotal === null
-          ? 'No summary'
-          : Math.abs(upiDiff) < AMOUNT_EPSILON
-            ? 'Balanced'
-            : Math.abs(upiResidual) < AMOUNT_EPSILON
-              ? 'Fully justified'
-              : `Unexplained: ${fmt(Math.abs(upiResidual))}`,
-    },
-    {
-      ok: submitGate.perSource.bank,
-      label: 'Bank Transfer',
-      detail:
-        totals.bank.summaryTotal === null
-          ? 'No summary'
-          : Math.abs(bankDiff) < AMOUNT_EPSILON
-            ? 'Balanced'
-            : Math.abs(bankResidual) < AMOUNT_EPSILON
-              ? 'Fully justified'
-              : `Unexplained: ${fmt(Math.abs(bankResidual))}`,
-    },
-    {
-      ok: submitGate.perSource.hdfcLink,
-      label: 'HDFC Link',
-      detail:
-        totals.hdfcLink.summaryTotal === null
-          ? 'No summary'
-          : Math.abs(hdfcLinkDiff) < AMOUNT_EPSILON
-            ? 'Balanced'
-            : Math.abs(hdfcLinkResidual) < AMOUNT_EPSILON
-              ? 'Fully justified'
-              : `Unexplained: ${fmt(Math.abs(hdfcLinkResidual))}`,
-    },
-    {
-      ok: submitGate.perSource.digitory,
-      label: 'Digitory',
-      detail:
-        !dgCompleteness && (totals.digitory?.summaryTotal ?? null) === null
-          ? 'No summary'
-          : Math.abs(digitoryDiff) < AMOUNT_EPSILON
-            ? 'Balanced'
-            : Math.abs(digitoryResidual) < AMOUNT_EPSILON
-              ? 'Fully justified'
-              : `Unexplained: ${fmt(Math.abs(digitoryResidual))}`,
-    },
+    { ok: tabs.cash.ok, label: 'Cash', detail: tabs.cash.text },
+    { ok: tabs.upi.ok, label: 'HDFC / Kotak UPI', detail: tabs.upi.text },
+    { ok: tabs.bank.ok, label: 'Bank Transfer', detail: tabs.bank.text },
+    { ok: tabs.hdfcLink.ok, label: 'HDFC Link', detail: tabs.hdfcLink.text },
+    { ok: tabs.digitory.ok, label: 'Digitory', detail: tabs.digitory.text },
   ];
 
   return (

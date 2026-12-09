@@ -13,7 +13,7 @@
  */
 
 import { useState } from 'react';
-import type { JustificationEntryDTO, SessionDTO } from '@toit/contracts';
+import type { JustificationEntryDTO, StatusTab } from '@toit/contracts';
 import {
   CASH_BILL_REMARKS,
   CASH_REMARKS_EXCESS,
@@ -58,22 +58,10 @@ const BOH_LOCKED_SOURCE: Record<Source, string> = {
   digitory: 'Digitory',
 };
 
-export function AggregateJustificationPanel({
-  source,
-  title,
-  diff = null,
-}: {
-  source: Source;
-  title: string;
-  /**
-   * The aggregate PR-vs-summary difference to reconcile against — `null`
-   * when no drawer summary exists yet. Legacy's `renderCash`/`renderUPI`/
-   * `renderBank` show this alongside "Net entries" and "Remaining
-   * unjustified" in one stats row above the entry form (1959–1976,
-   * 2531–2547 for the UPI "Net Entries" tile, 3038–3054).
-   */
-  diff?: number | null;
-}) {
+/** Which server tab status backs each remark panel. */
+const TAB_OF_SOURCE: Record<Source, StatusTab> = { cash: 'cash', upi: 'upi', bank: 'bank', hdfc_link: 'hdfcLink', digitory: 'digitory' };
+
+export function AggregateJustificationPanel({ source, title }: { source: Source; title: string }) {
   const { session, lockedFor, updateSession, openModal } = useJustification();
   // This tab's own part of the day; Advance and Bill on Hold remarks belong to theirs (checked per remark below).
   const tabLocked = lockedFor(moduleForEntry({ source, remark: '' }));
@@ -92,8 +80,11 @@ export function AggregateJustificationPanel({
   const [saving, setSaving] = useState(false);
 
   const entries = session.justification.entries.filter((e) => e.source === source);
-  const net = entries.reduce((s, e) => s + (e.direction === 'excess' ? e.amount : -e.amount), 0);
-  const remaining = diff === null ? null : diff - net;
+  // The tab's difference, its remarks' net and what's left are the server's figures — the same ones the tile and the Submit check use.
+  const status = session.submitGate.tabs[TAB_OF_SOURCE[source]];
+  const diff = status.hasSummary ? status.diff : null;
+  const net = status.justified;
+  const remaining = diff === null ? null : status.leftover;
   const remarks = REMARKS_BY_SOURCE[source][direction];
   const needsBill = source === 'cash' && CASH_BILL_REMARKS.includes(remark as never);
   const isModalRemark = MODAL_REMARKS.includes(remark as never);
@@ -139,7 +130,6 @@ export function AggregateJustificationPanel({
         amount: 0,
         direction,
         lockedSource: modalKind === 'boh-clear' ? lockedSource : undefined,
-        tabShortage: modalKind === 'advance-applied' && remaining !== null && remaining < -0.5 ? -remaining : undefined,
         // Neither remark needs an RRN (`NO_RRN_REMARKS`) — legacy resets any
         // typed RRN before opening (`upiRRNReset()`), matching `resetForm()` below.
         rrn: undefined,

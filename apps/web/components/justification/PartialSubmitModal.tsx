@@ -63,9 +63,9 @@ export function PartialSubmitModal({
   const selectedList = useMemo(() => availableModules.filter((m) => selected.has(m)), [availableModules, selected]);
   const unresolvedSelected = selectedList.filter((m) => !isModuleResolved(session.submitGate, m));
   const resolvedSelected = selectedList.filter((m) => isModuleResolved(session.submitGate, m));
-  // Ticking every remaining part finishes the day, which the server also judges on the day's ₹300 limit (the gate's own residual).
+  // Ticking every remaining part finishes the day, which the server judges on the day's limit — its own verdict, shown as is.
   const completesDay = availableModules.length > 0 && selectedList.length === availableModules.length;
-  const dayOverLimit = completesDay && Math.abs(session.submitGate.residual) > THRESHOLD;
+  const dayOverLimit = completesDay && session.submitGate.status === 'needs_explanation';
 
   function toggle(module: SubmissionModuleDTO) {
     setSelected((prev) => {

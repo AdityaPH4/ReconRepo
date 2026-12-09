@@ -98,6 +98,7 @@ export type {
   JustificationSource,
   JustificationState,
   ResolvableItem,
+  RowBucket,
   SquareOffMap,
   TdsEntry,
 } from './justification/types.js';
@@ -159,3 +160,7 @@ export type { EligibleBohEntry, EligibleBohOptions } from './justification/boh.j
 // (`@toit/recon-core`'s main entry), but the shape they produce is inert data
 // the web app needs to type a submit response and a stored session against.
 export type { Snapshot, SettlementLedgerRow } from './justification/snapshot.js';
+
+// What the server works out for a day's tabs and rows — types only; the page displays them, never computes them.
+export type { StatusTab, TabStatus, TabTone } from './justification/tabStatus.js';
+export type { RemarkSide, RowGroup, RowPanel, RowRef, RowState } from './justification/rowStates.js';

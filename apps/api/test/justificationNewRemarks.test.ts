@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { collectExplained, emptyJustificationState, explainedTotals } from '@toit/recon-core';
-import { addEntry, applyAdvance, recordAdvance, removeEntry } from '../src/services/justificationService.ts';
+import { addEntry, applyAdvance, previewApplyAdvance, recordAdvance, removeEntry } from '../src/services/justificationService.ts';
 
 const angel = (amount: number, angelTreeCards: number | null, direction: 'excess' | 'shortage' = 'excess') =>
   addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction, remark: 'Angel Tree Card', amount, angelTreeCards }, []);
@@ -64,9 +64,13 @@ describe('Advance Applied: a cover charge only partly used', () => {
     id, outlet: 'PUNT' as const, custName: id, phone: null, eventDate: '2026-11-21', notes: null, originalAmount: amount,
     recordedDate: '2026-11-20', recordedBySessionId: 's0', status: 'open' as const, closedAt: null, closedBy: null, closedReason: null, isCoverCharge,
   });
-  const ctx = (advances: ReturnType<typeof adv>[]) => ({ sessionId: 's2', allItems: [], advances, applications: [] });
-  const apply = (advances: ReturnType<typeof adv>[], targetKey: string | null, shortageAmount?: number) =>
-    applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey, advanceIds: advances.map((a) => a.id), shortageAmount }, ctx(advances));
+  // The shortage is the row's own (an Only-in-POS row 'pos-1'), or the tab's when applied from a tab — the server's figure.
+  const row = (shortage: number) => ({ globalId: 'POS-1', bucket: 'onlyPOS' as const, targetKey: 'pos-1', diff: -shortage, label: 'Only in POS', orderNo: '', rrn: '', appearsInExplanation: true, countsTowardGate: true });
+  const ctx = (advances: ReturnType<typeof adv>[], shortage?: number) => ({
+    sessionId: 's2', allItems: shortage === undefined ? [] : [row(shortage)], advances, applications: [], tabShortage: shortage ?? null,
+  });
+  const apply = (advances: ReturnType<typeof adv>[], targetKey: string | null, shortage?: number) =>
+    applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey, advanceIds: advances.map((a) => a.id) }, ctx(advances, shortage));
   const shape = (s: ReturnType<typeof apply>) => s.entries.map((e) => [e.remark, e.direction, e.amount]);
 
   it('₹1,000 cover charge against a ₹900 shortage: applies ₹1,000 and adds ₹100 Unused Cover Charge on the same row', () => {
@@ -95,6 +99,23 @@ describe('Advance Applied: a cover charge only partly used', () => {
     assert.throws(() => apply([adv('ev', 1000, false)], 'pos-1', 900), /cover charge/);
   });
 
+  // 9 Dec 2026 audit: the page used to send its own shortage figure, and the server sized the Unused Cover Charge from it.
+  it('sizes the Unused Cover Charge from the row itself, whatever shortage the page sends', () => {
+    const sent = { source: 'pinelabs' as const, targetKey: 'pos-1', advanceIds: ['cc'], shortageAmount: 400 } as never;
+    const s = applyAdvance(emptyJustificationState(), sent, ctx([adv('cc', 1000, true)], 900));
+    assert.deepEqual(shape(s), [['Advance Applied', 'shortage', 1000], ['Unused Cover Charge', 'excess', 100]]);
+  });
+
+  // 9 Dec 2026 audit: the pop-up worked out the selected total, the unused part and "matches" itself.
+  it('the advance pop-up’s figures are the server’s dry run of the real apply', () => {
+    const preview = (advances: ReturnType<typeof adv>[]) =>
+      previewApplyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey: 'pos-1', advanceIds: advances.map((a) => a.id) }, ctx(advances, 900));
+    assert.deepEqual(preview([adv('cc', 1000, true)]), { shortage: 900, selectedTotal: 1000, unused: 100, match: 'exact', gap: 0, canApply: true, error: null });
+    const short = preview([adv('ev', 500, false)]);
+    assert.deepEqual([short.match, short.gap, short.canApply], ['short', 400, false]);
+    assert.match(short.error!, /does not cover/);
+  });
+
   it('only the cover-charge part can be left unused when mixed with an event advance', () => {
     // ₹500 event + ₹1,000 cover = ₹1,500 against ₹1,200: ₹300 of the cover charge unused.
     assert.deepEqual(shape(apply([adv('ev', 500, false), adv('cc', 1000, true)], 'pos-1', 1200)), [['Advance Applied', 'shortage', 1500], ['Unused Cover Charge', 'excess', 300]]);
@@ -108,10 +129,10 @@ describe('A partly used cover charge on a row is explained once, not twice (regr
   // automatic Unused Cover Charge (₹100). Each row-level entry used to count the row's whole ₹900, so the day's explained
   // shortage came to ₹1,800 and Submit blocked a day that balances.
   const cover = { id: 'cc', outlet: 'PUNT' as const, custName: 'Table 4', phone: null, eventDate: '2026-11-21', notes: null, originalAmount: 1000, recordedDate: '2026-11-20', recordedBySessionId: 's0', status: 'open' as const, closedAt: null, closedBy: null, closedReason: null, isCoverCharge: true };
-  const row = { globalId: 'POS-1', targetKey: 'pos-1', diff: -900, label: 'Only in POS', orderNo: '11061302', rrn: '', appearsInExplanation: true, countsTowardGate: true };
+  const row = { globalId: 'POS-1', bucket: 'onlyPOS' as const, targetKey: 'pos-1', diff: -900, label: 'Only in POS', orderNo: '11061302', rrn: '', appearsInExplanation: true, countsTowardGate: true };
 
   it('counts the row once in the explained totals the Submit check uses', () => {
-    const state = applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey: 'pos-1', advanceIds: ['cc'], shortageAmount: 900 }, { sessionId: 's2', allItems: [row], advances: [cover], applications: [] });
+    const state = applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey: 'pos-1', advanceIds: ['cc'] }, { sessionId: 's2', allItems: [row], advances: [cover], applications: [], tabShortage: null });
     assert.equal(state.entries.length, 2);
     const explained = collectExplained(state.entries, [row], [], [], {});
     assert.deepEqual(explainedTotals(explained), { excessTotal: 0, shortTotal: 900 });

@@ -24,9 +24,13 @@ import type {
   ReconResult,
   Remark,
   Snapshot,
+  RowPanel,
   SquareOffMap,
+  StatusTab,
   SubmissionModule,
   SubmitStatus,
+  TabStatus,
+  TabTone,
   SummaryData,
   TdsEntry,
 } from '@toit/recon-core/display';
@@ -40,6 +44,9 @@ import type {
   UnexpectedMprRow,
   UpiResult,
 } from '@toit/mpr-core';
+
+// What the server works out for a day's tabs and rows — the page displays these, never computes them.
+export type { RemarkSide, RowBucket, RowGroup, RowPanel, RowRef, RowState, StatusTab, TabStatus, TabTone } from '@toit/recon-core/display';
 
 /**
  * Applies JSON's type erasure to a domain type.
@@ -287,7 +294,16 @@ export interface TaxesSummaryDTO {
 // groups by remark client-side. Ported from legacy's `collectExplained` /
 // `groupByRemark` (reconciliation (68).html lines 3570–3650).
 
+export interface ExplanationGroupDTO {
+  remark: string;
+  /** Sum of the rows' amounts (always positive). */
+  total: number;
+  rows: ExplainedItemDTO[];
+}
+
 export interface ExplainedItemDTO {
+  /** Which list it's shown in: Explanation of Excess or of Shortage (`none` for a ₹0 row, shown in neither). */
+  side: 'excess' | 'shortage' | 'none';
   source: string;
   remark: string;
   label: string;
@@ -317,6 +333,15 @@ export interface SessionDTO {
   submitGate: SubmitGateDTO;
   /** Flat, recomputed-on-every-fetch list backing the FRS "Explanation of Excess/Shortage" tables. */
   explanation: ExplainedItemDTO[];
+  /** The same list as the FRS shows it: by side, then by remark, each with its subtotal. */
+  explanationGroups: { excess: ExplanationGroupDTO[]; shortage: ExplanationGroupDTO[] };
+  /** Each row-level tab's exception rows as the server judges them (remark, square-off, partners) — recomputed on every fetch. */
+  rows: {
+    pinelabs: RowPanel;
+    upiHdfc: RowPanel | null;
+    hdfcLink: RowPanel | null;
+    digitory: RowPanel | null;
+  };
   /** Set only once `meta.status === 'submitted'` — the persisted, immutable settlement record. */
   snapshot: SnapshotDTO | null;
 }
@@ -398,6 +423,13 @@ export interface SubmitGateDTO {
     advances: boolean;
     bills: boolean;
   };
+  /** Each drawer tab's figures, wording and colour — what tiles, tab headers and the Final Recon Summary show. */
+  tabs: Record<StatusTab, TabStatus>;
+  /** Pinelabs rows still needing a remark or square-off. */
+  pinelabsOpenRows: number;
+  /** What the day's remarks explain, split by side — the same totals `residual` is worked out from. */
+  explainedExcess: number;
+  explainedShortage: number;
 }
 
 /** `POST /:id/submit-partial` — locks in a subset of this session's modules ("KPI tiles"), committing each one's own draft repository rows immediately rather than waiting for the whole session to submit. */
@@ -462,11 +494,22 @@ export interface ApplyAdvanceRequest {
   source: JustificationSourceDTO;
   targetKey: string | null;
   advanceIds: string[];
-  /**
-   * The shortage being explained: the row's own, or the tab's remaining one. When the selected advances add up to
-   * more and a cover charge is among them, the extra (up to the cover charges' balance) is added as "Unused Cover Charge".
-   */
-  shortageAmount?: number | null;
+}
+
+/** `POST .../justification/advances/apply-preview` — what Apply would do with this selection, worked out by the server. */
+export interface AdvanceApplyPreviewDTO {
+  /** The shortage the selection is measured against (the row's, the group's or the tab's); `null` when there is none. */
+  shortage: number | null;
+  selectedTotal: number;
+  /** The part of a cover charge left over, added automatically as "Unused Cover Charge". */
+  unused: number;
+  /** How the selection compares with the shortage, after any unused cover charge. `open` when there is no shortage to match. */
+  match: 'exact' | 'short' | 'over' | 'open';
+  /** Still needed (`short`) or over by (`over`). */
+  gap: number;
+  canApply: boolean;
+  /** Why Apply is refused — the same message saving would give. */
+  error: string | null;
 }
 
 /** Backs "add to BOH repository" from the Bills-on-Hold tab — staged until submit. */

@@ -13,21 +13,12 @@
 
 import { AMOUNT_EPSILON, THRESHOLD } from '../constants.js';
 import type { HdfcStatementRow, MatchResult, PaymentLinkRow, PinelabsResult, PRRow } from '../types.js';
-import {
-  bankOk,
-  cashOk,
-  digitoryCompleteness,
-  digitoryOk,
-  hdfcLinkCompleteness,
-  hdfcLinkOk,
-  hdfcUpiCompleteness,
-  pinelabsCompleteness,
-  upiOk,
-} from './completeness.js';
+import { digitoryCompleteness, hdfcLinkCompleteness, hdfcUpiCompleteness, pinelabsCompleteness } from './completeness.js';
 import { buildDigitoryItems, buildHdfcLinkItems, buildHdfcUpiItems, buildPinelabsItems } from './items.js';
 import { collectExplained, explainedTotals } from './residual.js';
 import type { SubmissionModule } from './submissionModules.js';
 import { appliedApplicationIdsOf, type AdvanceApplication, type JustificationState } from './types.js';
+import { tabStatuses, type StatusTab, type TabStatus } from './tabStatus.js';
 
 export type SubmitStatus = 'balanced' | 'within_threshold' | 'needs_explanation';
 
@@ -50,6 +41,13 @@ export interface SubmitGateResult {
     /** Always `true` — nothing about recording/clearing a bill on hold ever blocks submission today. */
     bills: boolean;
   };
+  /** Each drawer tab's status — the figures and words tiles and the Final Recon Summary show, so they can't contradict `perSource`. */
+  tabs: Record<StatusTab, TabStatus>;
+  /** Pinelabs rows still needing a remark or square-off — the count the "N need remarks" tile shows. */
+  pinelabsOpenRows: number;
+  /** What the day's remarks explain, by side — `residual` is grandDiff − (explainedExcess − explainedShortage). */
+  explainedExcess: number;
+  explainedShortage: number;
 }
 
 export interface CanSubmitInput {
@@ -95,13 +93,6 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     digitoryStmt = null,
     justification,
     grandDiff,
-    hasSummary,
-    cashDiff,
-    bankDiff,
-    hdfcLinkDiff,
-    digitoryDiff = null,
-    hdfcAggregateDiff,
-    kotakDiff,
     applications,
     submittedModules = [],
   } = input;
@@ -123,17 +114,16 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     );
   }
 
-  const cashResolved = cashOk(cashDiff, entries);
-  if (!cashResolved && !locked('cash')) {
+  const tabs = tabStatuses(input);
+
+  if (!tabs.cash.ok && !locked('cash')) {
     blockers.push(`Cash difference exceeds the ₹${THRESHOLD} threshold and is not fully justified.`);
   }
 
-  const bankResolved = bankOk(hasSummary, bankDiff, entries);
-  if (!bankResolved && !locked('bank')) blockers.push('Bank transfer difference is not fully justified.');
+  if (!tabs.bank.ok && !locked('bank')) blockers.push('Bank transfer difference is not fully justified.');
 
   const linkCompleteness = hdfcLinkCompleteness(linkStmt, entries, squareOff);
-  const hdfcLinkResolved = hdfcLinkOk({ hasSummary, linkCompleteness, hdfcLinkDiff, entries });
-  if (!hdfcLinkResolved && !locked('hdfc_link')) {
+  if (!tabs.hdfcLink.ok && !locked('hdfc_link')) {
     blockers.push(
       linkCompleteness
         ? `${linkCompleteness.unresolvedCount} HDFC Link transaction${linkCompleteness.unresolvedCount === 1 ? '' : 's'} still need a remark or square-off.`
@@ -142,8 +132,7 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
   }
 
   const dgCompleteness = digitoryCompleteness(digitoryStmt, entries, squareOff);
-  const digitoryResolved = digitoryOk({ hasSummary, digitoryCompleteness: dgCompleteness, digitoryDiff, entries });
-  if (!digitoryResolved && !locked('digitory')) {
+  if (!tabs.digitory.ok && !locked('digitory')) {
     blockers.push(
       dgCompleteness
         ? `${dgCompleteness.unresolvedCount} Digitory transaction${dgCompleteness.unresolvedCount === 1 ? '' : 's'} still need a remark or square-off.`
@@ -151,8 +140,7 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     );
   }
 
-  const upiResolved = upiOk({ hasSummary, hdfcCompleteness, hdfcAggregateDiff, kotakDiff, entries });
-  if (!upiResolved && !locked('upi')) blockers.push('Static UPI difference is not fully justified.');
+  if (!tabs.upi.ok && !locked('upi')) blockers.push('Static UPI difference is not fully justified.');
 
   // An entry orphans if it has no backing application at all, or if ANY of
   // its (possibly several, for a multi-advance apply) applications no
@@ -195,13 +183,17 @@ export function canSubmit(input: CanSubmitInput): SubmitGateResult {
     perSource: {
       pinelabs: plCompleteness.allResolved,
       hdfcUpi: hdfcCompleteness ? hdfcCompleteness.allResolved : null,
-      cash: cashResolved,
-      upi: upiResolved,
-      bank: bankResolved,
-      hdfcLink: hdfcLinkResolved,
-      digitory: digitoryResolved,
+      cash: tabs.cash.ok,
+      upi: tabs.upi.ok,
+      bank: tabs.bank.ok,
+      hdfcLink: tabs.hdfcLink.ok,
+      digitory: tabs.digitory.ok,
       advances: orphaned.length === 0,
       bills: true,
     },
+    tabs,
+    pinelabsOpenRows: plCompleteness.unresolvedCount,
+    explainedExcess: excessTotal,
+    explainedShortage: shortTotal,
   };
 }

@@ -20,8 +20,8 @@ type Row = Jsonified<PRRow>;
 
 interface Props {
   title: string;
-  /** Absent for Swiggy/Zomato, which has no drawer comparison. */
-  totals?: PanelTotalsDTO;
+  /** The server's totals (Swiggy/Zomato has no drawer comparison, so only `prTotal`). */
+  totals: PanelTotalsDTO;
   rows: Row[];
   /** Explanatory line shown above the table. */
   note?: string;
@@ -38,7 +38,7 @@ interface Props {
 
 export function AggregatePanel({ title, totals, rows, note, extraStats, showPaymentType }: Props) {
   const diff = totals?.diff ?? null;
-  const total = totals?.prTotal ?? sumRows(rows);
+  const total = totals.prTotal;
 
   return (
     <div className="panel">
@@ -125,7 +125,7 @@ export function AggregatePanel({ title, totals, rows, note, extraStats, showPaym
                 ))}
                 <tr className="total-row">
                   <td colSpan={showPaymentType ? 5 : 4}>Total</td>
-                  <td className="num">{fmt(sumRows(rows))}</td>
+                  <td className="num">{fmt(total)}</td>
                   <td />
                 </tr>
               </>
@@ -135,10 +135,4 @@ export function AggregatePanel({ title, totals, rows, note, extraStats, showPaym
       </div>
     </div>
   );
-}
-
-function sumRows(rows: Row[]): number {
-  // A blank source cell parses to NaN by design, and survives JSON as null.
-  // Either must not poison the total.
-  return rows.reduce((s, r) => s + (typeof r.amount === 'number' ? r.amount : 0), 0);
 }

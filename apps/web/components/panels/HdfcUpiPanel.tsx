@@ -16,16 +16,9 @@
  * resolves the same row the submit gate is checking.
  */
 
-import type { Jsonified } from '@toit/contracts';
-import type { HdfcStatementRow, MatchResult, ResolvableItem } from '@toit/recon-core/display';
-import {
-  isMaterial,
-  buildHdfcUpiItems,
-  fmt,
-  fmtDate,
-  hdfcUpiCompleteness,
-  isSquareOffResolved,
-} from '@toit/recon-core/display';
+import type { Jsonified, RowBucket, RowState } from '@toit/contracts';
+import type { HdfcStatementRow, MatchResult } from '@toit/recon-core/display';
+import { fmt, fmtDate } from '@toit/recon-core/display';
 import { useMemo, useState } from 'react';
 import { useJustification } from '@/components/justification/JustificationProvider';
 import { RemarkCell } from '@/components/justification/RemarkCell';
@@ -44,42 +37,24 @@ interface BucketRow {
   pr: number | null;
   statement: number | null;
   diff: number | null;
-  item: ResolvableItem;
+  item: RowState;
 }
 
 export function HdfcUpiPanel({ upiHdfc }: { upiHdfc: UpiHdfc }) {
   const { session } = useJustification();
   const [sub, setSub] = useState<SubTab>('unreconciled');
 
-  const mismatched = useMemo(
-    () => upiHdfc.reconRows.filter((x) => isMaterial(x.diff ?? 0)),
-    [upiHdfc.reconRows],
-  );
-  const matched = useMemo(
-    () => upiHdfc.reconRows.filter((x) => !isMaterial(x.diff ?? 0)),
-    [upiHdfc.reconRows],
-  );
-  const allItems = useMemo(() => buildHdfcUpiItems(upiHdfc as never), [upiHdfc]);
-
+  // Which rows matched, each exception row's state and the open count are the server's (`session.rows.upiHdfc`).
+  const panel = session.rows.upiHdfc!;
+  const matchedSet = useMemo(() => new Set(panel.reconciledIdx), [panel.reconciledIdx]);
+  const mismatched = upiHdfc.reconRows.filter((_, i) => !matchedSet.has(i));
+  const matched = upiHdfc.reconRows.filter((_, i) => matchedSet.has(i));
   const items = useMemo(() => {
-    let cursor = 0;
-    const take = (n: number) => {
-      const slice = allItems.slice(cursor, cursor + n);
-      cursor += n;
-      return slice;
-    };
-    return {
-      onlyPOS: take(upiHdfc.onlyPOS.length),
-      onlyTerm: take(upiHdfc.onlyTerm.length),
-      mismatch: take(mismatched.length),
-      dupRRN: take(upiHdfc.dupRRN.length),
-    };
-  }, [allItems, upiHdfc, mismatched.length]);
+    const of = (b: RowBucket) => panel.rows.filter((r) => r.bucket === b);
+    return { onlyPOS: of('onlyPOS'), onlyTerm: of('onlyTerm'), mismatch: of('mismatch'), dupRRN: of('dupRRN') };
+  }, [panel.rows]);
 
-  const rowFadeStyle = (globalId: string): { opacity: number } | undefined =>
-    isSquareOffResolved(session.justification.squareOff, globalId, allItems, session.justification.entries)
-      ? { opacity: 0.55 }
-      : undefined;
+  const rowFadeStyle = (row: RowState): { opacity: number } | undefined => (row.squaredResolved ? { opacity: 0.55 } : undefined);
 
   const buckets: Array<{ label: string; rows: BucketRow[] }> = [
     {
@@ -143,23 +118,10 @@ export function HdfcUpiPanel({ upiHdfc }: { upiHdfc: UpiHdfc }) {
       })),
     },
   ];
-  // The bucket table below always lists every row structurally, resolved or
-  // not (matches legacy — a remarked/squared-off row stays visible, just
-  // faded); `totalUnreconciled` describes that. The sub-tab badge, though, is
-  // the live "still needs action" figure — `hdfcUpiCompleteness`'s
-  // `unresolvedCount` covers onlyPOS/onlyTerm/mismatch (the same one the
-  // submit gate uses), plus a live dupRRN-unresolved count since
-  // `getHdfcCompleteness` never includes that bucket (see `items.ts`).
-  const totalUnreconciled = buckets.reduce((s, b) => s + b.rows.length, 0);
-  const hdfcCompleteness = hdfcUpiCompleteness(
-    upiHdfc as never,
-    session.justification.entries,
-    session.justification.squareOff,
-  );
-  const dupRRNUnresolved = items.dupRRN.filter(
-    (item) => !session.justification.entries.some((e) => e.source === 'upi_hdfc' && e.targetKey === item.targetKey),
-  ).length;
-  const liveUnresolvedCount = (hdfcCompleteness?.unresolvedCount ?? 0) + dupRRNUnresolved;
+  // The table lists every row, resolved or not (a remarked/squared-off row stays, faded). The badge is the server's
+  // open count — the same one the Submit check blocks on.
+  const totalUnreconciled = buckets.flatMap((b) => b.rows).length;
+  const liveUnresolvedCount = panel.openRows;
 
   return (
     <div className="panel">
@@ -214,7 +176,7 @@ export function HdfcUpiPanel({ upiHdfc }: { upiHdfc: UpiHdfc }) {
                           </td>
                         </tr>
                         {bucket.rows.map((r) => (
-                          <tr key={r.key} style={rowFadeStyle(r.item.globalId)}>
+                          <tr key={r.key} style={rowFadeStyle(r.item)}>
                             <td className="whitespace-nowrap">
                               <span className={`tag ${r.tagClass}`}>{r.tagLabel}</span>{' '}
                               <span className="mono text-ink-3 text-tiny">{r.item.globalId}</span>
@@ -228,7 +190,7 @@ export function HdfcUpiPanel({ upiHdfc }: { upiHdfc: UpiHdfc }) {
                               {r.diff === null ? '—' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}
                             </td>
                             <td>
-                              <RemarkCell source="upi_hdfc" item={r.item} allItems={allItems} />
+                              <RemarkCell source="upi_hdfc" row={r.item} />
                             </td>
                           </tr>
                         ))}

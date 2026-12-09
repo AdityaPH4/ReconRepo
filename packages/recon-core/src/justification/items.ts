@@ -22,6 +22,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
   pinelabs.onlyPOS.forEach((x, i) => {
     items.push({
       globalId: `POS-${i + 1}`,
+      bucket: 'onlyPOS',
       targetKey: `pos-${x.orders?.[0] || x.orderNo || ''}-${x.rrn || ''}`,
       diff: -(x.amount || 0),
       label: 'Only in POS',
@@ -35,6 +36,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
   pinelabs.onlyTerm.forEach((x, i) => {
     items.push({
       globalId: `PL-${i + 1}`,
+      bucket: 'onlyTerm',
       targetKey: `term-${x.rrn}-${x.date}`,
       diff: +(x.amount || 0),
       label: 'Only in Terminal',
@@ -50,6 +52,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
     .forEach((x, i) => {
       items.push({
         globalId: `MM-${i + 1}`,
+        bucket: 'mismatch',
         targetKey: x.rrn,
         diff: x.diff,
         label: 'Amount mismatch',
@@ -68,6 +71,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
     // `plUnresolvedItems` *does* block submission on an unremarked one here.
     items.push({
       globalId: `DUP-${i + 1}`,
+      bucket: 'dupRRN',
       targetKey: `dup-${x.rrn}`,
       diff: 0,
       label: 'Ambiguous — duplicate RRN',
@@ -81,6 +85,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
   pinelabs.amexDup.forEach((x, i) => {
     items.push({
       globalId: `ADP-${i + 1}`,
+      bucket: 'amexDup',
       targetKey: `amexdup-${x.pr.orderNo}`,
       diff: -(x.pr.amount || 0),
       label: 'AMEX dup POS',
@@ -94,6 +99,7 @@ export function buildPinelabsItems(pinelabs: PinelabsResult): ResolvableItem[] {
   pinelabs.amexDupTerm.forEach((x, i) => {
     items.push({
       globalId: `ADPL-${i + 1}`,
+      bucket: 'amexDupTerm',
       targetKey: `amexdupterm-${i}-${x.amount}`,
       diff: +(x.amount || 0),
       label: 'AMEX dup terminal',
@@ -116,6 +122,7 @@ export function buildHdfcUpiItems(
   upiHdfc.onlyPOS.forEach((x, i) => {
     items.push({
       globalId: `UPOS-${i + 1}`,
+      bucket: 'onlyPOS',
       targetKey: `upos-${x.orders?.[0] || x.orderNo || ''}-${x.rrn || ''}`,
       diff: -(x.amount || 0),
       label: 'HDFC UPI — Only in PR',
@@ -129,6 +136,7 @@ export function buildHdfcUpiItems(
   upiHdfc.onlyTerm.forEach((x, i) => {
     items.push({
       globalId: `USTMT-${i + 1}`,
+      bucket: 'onlyTerm',
       // `x.date` is a `Date` in a freshly-built `ReconResult`, but a plain
       // ISO string once a session has round-tripped through JSON (the
       // `Jsonified<>` erasure the API stores) — accept either.
@@ -147,6 +155,7 @@ export function buildHdfcUpiItems(
     .forEach((x, i) => {
       items.push({
         globalId: `UMM-${i + 1}`,
+        bucket: 'mismatch',
         targetKey: `umm-${x.rrn}`,
         diff: x.diff,
         label: 'HDFC UPI — Amount mismatch',
@@ -170,6 +179,7 @@ export function buildHdfcUpiItems(
   upiHdfc.dupRRN.forEach((x, i) => {
     items.push({
       globalId: `UDUP-${i + 1}`,
+      bucket: 'dupRRN',
       targetKey: `udup-${x.rrn}`,
       diff: 0,
       label: 'HDFC UPI — Duplicate RRN',
@@ -209,6 +219,7 @@ function buildStmtItems(
   stmt.onlyPOS.forEach((x, i) => {
     items.push({
       globalId: `${id}POS-${i + 1}`,
+      bucket: 'onlyPOS',
       targetKey: `${k}pos-${x.orders?.[0] || x.orderNo || ''}-${x.rrn || ''}`,
       diff: -(x.amount || 0),
       label: `${name} — Only in PR`,
@@ -222,6 +233,7 @@ function buildStmtItems(
   stmt.onlyTerm.forEach((x, i) => {
     items.push({
       globalId: `${id}STMT-${i + 1}`,
+      bucket: 'onlyTerm',
       // Same round-trip concern `buildHdfcUpiItems` already documents: a
       // freshly-built `ReconResult` carries a real `Date`, a JSON-persisted
       // session carries its ISO-string serialisation — accept either.
@@ -240,6 +252,7 @@ function buildStmtItems(
     .forEach((x, i) => {
       items.push({
         globalId: `${id}MM-${i + 1}`,
+        bucket: 'mismatch',
         targetKey: `${k}mm-${x.rrn}`,
         diff: x.diff,
         label: `${name} — Amount mismatch`,
@@ -256,6 +269,7 @@ function buildStmtItems(
   stmt.dupRRN.forEach((x, i) => {
     items.push({
       globalId: `${id}DUP-${i + 1}`,
+      bucket: 'dupRRN',
       targetKey: `${k}dup-${x.rrn}`,
       diff: 0,
       label: `${name} — Duplicate ${key}`,

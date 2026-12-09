@@ -159,6 +159,7 @@ export type {
   JustificationSource,
   JustificationState,
   ResolvableItem,
+  RowBucket,
   SquareOffMap,
   TdsEntry,
 } from './justification/types.js';
@@ -205,6 +206,10 @@ export {
 export type { CompletenessResult, DigitoryOkParams, HdfcLinkOkParams, UpiOkParams } from './justification/completeness.js';
 
 export { collectExplained, explainedTotals } from './justification/residual.js';
+export { gateInputFromSession, tabStatuses } from './justification/tabStatus.js';
+export type { GateSessionLike, StatusTab, TabStatus, TabTone } from './justification/tabStatus.js';
+export { rowPanel } from './justification/rowStates.js';
+export type { RemarkSide, RowGroup, RowPanel, RowRef, RowState } from './justification/rowStates.js';
 export type { ExplainedItem } from './justification/residual.js';
 
 export { canSubmit } from './justification/submitGate.js';

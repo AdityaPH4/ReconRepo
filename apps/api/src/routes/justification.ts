@@ -34,12 +34,15 @@ import {
   computeSubmitGate,
   moduleOfEntry,
   moduleOfSquareOffPartner,
+  previewApplyAdvance,
   recordAdvance,
   recordTds,
   removeBohStaging,
   removeEntry,
   setSquareOff,
+  tabShortage,
   visibleSessionApplications,
+  withFigures,
 } from '../services/justificationService.js';
 import { getAdvanceStore, getBohStore, getSessionStore } from '../storage/index.js';
 
@@ -67,11 +70,7 @@ async function loadDraftSession(req: import('express').Request): Promise<Session
 }
 
 async function persist(session: SessionDTO): Promise<SessionDTO> {
-  const withGate: SessionDTO = {
-    ...session,
-    submitGate: computeSubmitGate(session),
-    explanation: buildExplanationItems(session),
-  };
+  const withGate = withFigures(session);
   const saved = await getSessionStore().update(session.meta.id, withGate);
   // Display-only, same as GET /:id — never persisted, see
   // `visibleSessionApplications`'s own doc comment.
@@ -173,9 +172,33 @@ justificationRouter.post('/advances/apply', async (req, res, next) => {
       advances: [...committedAdvances, ...session.justification.draftAdvances],
       applications: [...committedApplications, ...session.justification.draftApplications],
       allItems: buildAllItems(session),
+      tabShortage: tabShortage(session, body.source),
     });
     const updated = await persist({ ...session, justification });
     res.status(201).json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+justificationRouter.post('/advances/apply-preview', async (req, res, next) => {
+  try {
+    const session = await loadDraftSession(req);
+    const body = req.body as ApplyAdvanceRequest;
+    const outlet = session.meta.outlet;
+    const [committedAdvances, committedApplications] = await Promise.all([
+      getAdvanceStore().list(outlet),
+      getAdvanceStore().listApplications(outlet),
+    ]);
+    res.json(
+      previewApplyAdvance(session.justification, body, {
+        sessionId: session.meta.id,
+        advances: [...committedAdvances, ...session.justification.draftAdvances],
+        applications: [...committedApplications, ...session.justification.draftApplications],
+        allItems: buildAllItems(session),
+        tabShortage: tabShortage(session, body.source),
+      }),
+    );
   } catch (err) {
     next(err);
   }

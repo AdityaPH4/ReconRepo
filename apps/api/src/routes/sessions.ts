@@ -28,6 +28,7 @@ import { assertNotLockedByNextDay, assertReconAllowed } from '../services/approv
 import {
   buildExplanationItems,
   computeSubmitGate,
+  withFigures,
   planPartialSubmit,
   visibleSessionApplications,
 } from '../services/justificationService.js';
@@ -221,13 +222,14 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
       pinelabsBreakdown: outcome.pinelabsBreakdown,
       justification: { ...emptyJustificationState(), bohStaging },
       // Placeholders — replaced below once `session` is fully built, since
-      // both read the very object they're being attached to.
+      // they read the very object they're being attached to.
       submitGate: null as never,
       explanation: [],
+      explanationGroups: null as never,
+      rows: null as never,
       snapshot: null,
     };
-    session.submitGate = computeSubmitGate(session);
-    session.explanation = buildExplanationItems(session);
+    Object.assign(session, withFigures(session));
 
     await getSessionStore().create(session);
     // Starting fresh over an open draft discards it — see supersedeSessions()'s
@@ -279,13 +281,11 @@ sessionsRouter.get('/:id', async (req, res, next) => {
     // calculation" decision).
     const committedApplications = await getAdvanceStore().listApplications(session.meta.outlet);
     res.json({
-      ...session,
+      ...withFigures(session),
       justification: {
         ...session.justification,
         draftApplications: visibleSessionApplications(session, committedApplications),
       },
-      submitGate: computeSubmitGate(session),
-      explanation: buildExplanationItems(session),
     } satisfies SessionDTO);
   } catch (err) {
     next(err);
@@ -456,6 +456,7 @@ async function finalizeSubmit(session: SessionDTO, userEmail: string): Promise<S
     snapshot,
     submitGate: { ...gate },
     explanation: buildExplanationItems(session),
+    rows: withFigures(session).rows,
   };
   const saved = await getSessionStore().update(session.meta.id, submitted);
   // Discards both a leftover sibling draft (never submitted, same day) and
@@ -603,11 +604,7 @@ sessionsRouter.post('/:id/submit-partial', async (req, res, next) => {
       return;
     }
 
-    const saved = await getSessionStore().update(session.meta.id, {
-      ...updatedSession,
-      submitGate: computeSubmitGate(updatedSession),
-      explanation: buildExplanationItems(updatedSession),
-    });
+    const saved = await getSessionStore().update(session.meta.id, withFigures(updatedSession));
     res.json(saved);
   } catch (err) {
     next(err);

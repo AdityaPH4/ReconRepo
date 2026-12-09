@@ -12,7 +12,7 @@
  */
 
 import type { SessionDTO } from '@toit/contracts';
-import { fmt, hdfcUpiCompleteness } from '@toit/recon-core/display';
+import { fmt } from '@toit/recon-core/display';
 import { useState } from 'react';
 import { FinalReconSummary } from '@/components/FinalReconSummary';
 import { KpiTiles, type PanelId } from '@/components/KpiTiles';
@@ -82,18 +82,6 @@ function TransactionView({
   const { meta, result, counts, totals, justification } = session;
   const locked = meta.status === 'submitted';
 
-  // Same canonical figure the "HDFC / Kotak UPI" KPI tile shows (`KpiTiles.tsx`):
-  // once an HDFC statement exists, HDFC's own share switches from the aggregate
-  // diff to the transaction-level completeness net — Kotak always stays aggregate.
-  const hdfcCompletenessForDiff = hdfcUpiCompleteness(
-    result.upiHdfc as never,
-    justification.entries,
-    justification.squareOff,
-  );
-  const upiDiff =
-    (hdfcCompletenessForDiff ? hdfcCompletenessForDiff.netDiff : (totals.hdfcUpi.diff ?? 0)) +
-    (totals.kotakUpi.diff ?? 0);
-
   return (
     <>
       <div className="results-header mt-6">
@@ -148,7 +136,7 @@ function TransactionView({
 
       {panel === 'cash' && (
         <>
-          <AggregateJustificationPanel source="cash" title="Cash" diff={totals.cash.diff} />
+          <AggregateJustificationPanel source="cash" title="Cash" />
           <AggregatePanel title="Cash" totals={totals.cash} rows={result.cash} />
         </>
       )}
@@ -156,7 +144,7 @@ function TransactionView({
       {panel === 'upi' && (
         <>
           {result.upiHdfc && <HdfcUpiPanel upiHdfc={result.upiHdfc} />}
-          <AggregateJustificationPanel source="upi" title="Static UPI" diff={upiDiff} />
+          <AggregateJustificationPanel source="upi" title="Static UPI" />
           <AggregatePanel
             title="Static UPI"
             totals={totals.hdfcUpi}
@@ -184,7 +172,7 @@ function TransactionView({
 
       {panel === 'bank' && (
         <>
-          <AggregateJustificationPanel source="bank" title="Bank transfer" diff={totals.bank.diff} />
+          <AggregateJustificationPanel source="bank" title="Bank transfer" />
           <AggregatePanel title="Bank transfer" totals={totals.bank} rows={result.bank} />
         </>
       )}
@@ -200,7 +188,7 @@ function TransactionView({
             <HdfcLinkPanel linkStmt={result.linkStmt} />
           ) : (
             <>
-              <AggregateJustificationPanel source="hdfc_link" title="Payment Link" diff={totals.hdfcLink.diff} />
+              <AggregateJustificationPanel source="hdfc_link" title="Payment Link" />
               <AggregatePanel
                 title="Payment Link"
                 totals={totals.hdfcLink}
@@ -217,7 +205,7 @@ function TransactionView({
           <DigitoryPanel digitoryStmt={result.digitoryStmt} />
         ) : (
           <>
-            <AggregateJustificationPanel source="digitory" title="Digitory" diff={totals.digitory?.diff ?? null} />
+            <AggregateJustificationPanel source="digitory" title="Digitory" />
             <AggregatePanel
               title="Digitory"
               totals={totals.digitory ?? { prTotal: 0, summaryTotal: null, diff: null }}
@@ -234,6 +222,7 @@ function TransactionView({
       {panel === 'swiggy' && (
         <AggregatePanel
           title="Delivery Apps"
+          totals={{ prTotal: totals.swiggy.prTotal, summaryTotal: null, diff: null }}
           rows={result.swiggy}
           showPaymentType
           extraStats={[

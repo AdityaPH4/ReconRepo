@@ -15,21 +15,14 @@
  */
 
 import { useState } from 'react';
-import type { DirectionDTO, JustificationSourceDTO } from '@toit/contracts';
+import type { DirectionDTO, JustificationSourceDTO, RemarkSide, RowState } from '@toit/contracts';
 import {
-  AMOUNT_EPSILON,
   REMARKS_ALL,
   REMARKS_EXCESS,
   REMARKS_SHORTAGE_WITH_TDS,
   fmt,
-  isEligibleSquareOffPartner,
   moduleForEntry,
-  moduleForResolvableId,
   SUBMISSION_MODULE_LABELS,
-  squareOffComponent,
-  squareOffGroupKey,
-  squareOffNet,
-  type ResolvableItem,
 } from '@toit/recon-core/display';
 import { ApiError, addJustificationEntry, removeJustificationEntry, setSquareOff } from '@/lib/api';
 import { modalKindForRemark } from './types';
@@ -37,106 +30,24 @@ import { useJustification } from './JustificationProvider';
 
 interface Props {
   source: Extract<JustificationSourceDTO, 'pinelabs' | 'upi_hdfc' | 'hdfc_link_stmt' | 'digitory_stmt'>;
-  item: ResolvableItem;
-  /** Every resolvable item in this same domain (Pinelabs, HDFC-UPI, or HDFC Link) — needed to offer square-off partners. */
-  allItems: ResolvableItem[];
+  /** The row as the server judges it (`session.rows`): its remark, square-off group, partners — this cell only displays them. */
+  row: RowState;
 }
 
-export function RemarkCell({ source, item, allItems }: Props) {
+// Every row here is Pinelabs, HDFC-UPI, HDFC Link or Digitory — traceable sources a corporate client could pay
+// through and have TDS deducted from, so a shortage row always offers "TDS Deducted" too. A ₹0 row (duplicate RRN)
+// offers both lists, deduped since 'Other' appears in both.
+const REMARKS_FOR: Record<RemarkSide, readonly string[]> = {
+  excess: REMARKS_EXCESS,
+  shortage: REMARKS_SHORTAGE_WITH_TDS,
+  both: [...new Set(REMARKS_ALL)],
+};
+
+export function RemarkCell({ source, row }: Props) {
   const { session, lockedFor, updateSession, openModal } = useJustification();
   const [busy, setBusy] = useState(false);
-
-  const entries = session.justification.entries.filter((e) => e.source === source);
-  const entry = entries.find((e) => e.targetKey === item.targetKey) ?? null;
-  const partners = session.justification.squareOff[item.globalId] ?? [];
-  const isSquared = partners.length > 0;
-  const net = isSquared ? squareOffNet(session.justification.squareOff, item.globalId, allItems) : null;
-  const netUnresolved = net !== null && Math.abs(net) >= AMOUNT_EPSILON;
-  const groupKey = isSquared ? squareOffGroupKey(session.justification.squareOff, item.globalId) : null;
-  const residualEntry = groupKey ? (entries.find((e) => e.targetKey === groupKey) ?? null) : null;
-  const residualRemarkOptions = net === null ? [] : net > 0 ? REMARKS_EXCESS : REMARKS_SHORTAGE_WITH_TDS;
-
-  // A dupRRN item (diff === 0) offers both lists — deduped, since 'Other'
-  // appears in both and a raw REMARKS_ALL would render it as two <option>s
-  // with the same key.
-  //
-  // Every row here is Pinelabs, HDFC-UPI, or HDFC Link (this component's
-  // `source` prop is typed to exactly those three) — all traceable,
-  // transaction-level sources a corporate client could pay through and have
-  // TDS deducted from, same reasoning as the Bank tab — so a shortage-signed
-  // row always offers "TDS Deducted" too.
-  const remarkOptions =
-    item.diff > AMOUNT_EPSILON
-      ? REMARKS_EXCESS
-      : item.diff < -AMOUNT_EPSILON
-        ? REMARKS_SHORTAGE_WITH_TDS
-        : [...new Set(REMARKS_ALL)];
-
-  // A zero-diff item (dupRRN — genuinely ambiguous, no reliable amount) can
-  // never square off against anything: `isEligibleSquareOffPartner` requires
-  // both sides non-zero, so pairing it with any real amount would still net
-  // to that partner's own non-zero diff and show as unresolved. It only
-  // gets a remark control, matching legacy — ambiguous rows aren't offered a
-  // square-off checkbox there either.
-  const resolvedTargetKeys = new Set(entries.map((e) => e.targetKey));
-  // A candidate already paired elsewhere is only excluded once that pairing
-  // is itself net-resolved — a still-unresolved existing pairing doesn't rule
-  // it out. Legacy: `mkCell`'s `otherItems` filter (reconciliation
-  // (68).html:1010-1014): `if(xPartners.length>0&&Math.abs(getSquareOffNet(x.globalId))<0.5) return false`.
-  const eligiblePartners = allItems.filter((x) => {
-    if (x.globalId === item.globalId) return false;
-    if (!isEligibleSquareOffPartner(item, x)) return false;
-    if (resolvedTargetKeys.has(x.targetKey)) return false;
-    const xPartners = session.justification.squareOff[x.globalId] ?? [];
-    if (xPartners.length > 0) {
-      const xNet = squareOffNet(session.justification.squareOff, x.globalId, allItems);
-      if (xNet !== null && Math.abs(xNet) < AMOUNT_EPSILON) return false;
-    }
-    return true;
-  });
-
-  /**
-   * Adding a member to an already-squared-off group, one row at a time — the
-   * engine has always supported an arbitrary-size star group (see
-   * `squareOffComponent`), this is purely the missing UI path to build one:
-   * today, once a row shows "Squared off," its own cell has no way to add a
-   * third row — only a *different*, still-unresolved row's own dropdown can
-   * (by offering this group's hub as a partner). Filtered against the
-   * group's current *net*, not this row's own diff — a same-signed addition
-   * would only widen the residual, never shrink it.
-   */
-  const currentGroupMembers = isSquared ? new Set(squareOffComponent(session.justification.squareOff, item.globalId)) : null;
-  const eligibleAdditionalPartners =
-    isSquared && netUnresolved
-      ? allItems.filter((x) => {
-          if (currentGroupMembers!.has(x.globalId)) return false;
-          if (Math.sign(x.diff) === 0 || Math.sign(x.diff) === Math.sign(net!)) return false;
-          if (resolvedTargetKeys.has(x.targetKey)) return false;
-          const xPartners = session.justification.squareOff[x.globalId] ?? [];
-          if (xPartners.length > 0) {
-            const xNet = squareOffNet(session.justification.squareOff, x.globalId, allItems);
-            if (xNet !== null && Math.abs(xNet) < AMOUNT_EPSILON) return false;
-          }
-          return true;
-        })
-      : [];
-
-  /** Every other row currently in this group — every member shows this list, not just a "parent"/hub, since a star's non-hub members are otherwise invisible to each other. */
-  const groupPartnerItems = currentGroupMembers
-    ? allItems.filter((x) => x.globalId !== item.globalId && currentGroupMembers.has(x.globalId))
-    : [];
-
-  /**
-   * The one row in the group that stays fully interactive — the largest
-   * `|diff|` (the "big" amount smaller ones are being squared into), not a
-   * topology-derived hub: a plain two-row pairing has no hub at all
-   * (`toggleSquareOff` links both sides symmetrically), so magnitude is the
-   * only stable, always-defined notion of "parent" here. Every other member
-   * ("child") only ever shows a muted state plus Undo — the group is
-   * reviewed and managed from the parent row alone, not duplicated on each
-   * member.
-   */
-  const isGroupParent = !isSquared || groupPartnerItems.every((p) => Math.abs(item.diff) >= Math.abs(p.diff));
+  const { group } = row;
+  const remarkOptions = REMARKS_FOR[row.remarkSide];
 
   /**
    * Shared save path for both a row's own remark and a square-off group's
@@ -213,11 +124,11 @@ export function RemarkCell({ source, item, allItems }: Props) {
   function handleRemarkChange(remark: string) {
     return saveRemark(
       {
-        targetKey: item.targetKey,
-        amount: Math.abs(item.diff),
-        direction: item.diff >= 0 ? 'excess' : 'shortage',
-        existingEntryId: entry?.id ?? null,
-        rrn: item.rrn || undefined,
+        targetKey: row.targetKey,
+        amount: Math.abs(row.diff),
+        direction: row.diff >= 0 ? 'excess' : 'shortage',
+        existingEntryId: row.entryId,
+        rrn: row.rrn || undefined,
       },
       remark,
     );
@@ -225,13 +136,13 @@ export function RemarkCell({ source, item, allItems }: Props) {
 
   /** Explains a square-off group's leftover net — attached to the group, not this row alone. */
   function handleResidualRemarkChange(remark: string) {
-    if (net === null || !groupKey) return;
+    if (!group) return;
     return saveRemark(
       {
-        targetKey: groupKey,
-        amount: Math.abs(net),
-        direction: net >= 0 ? 'excess' : 'shortage',
-        existingEntryId: residualEntry?.id ?? null,
+        targetKey: group.key,
+        amount: Math.abs(group.net),
+        direction: group.net >= 0 ? 'excess' : 'shortage',
+        existingEntryId: group.residualEntryId,
       },
       remark,
     );
@@ -240,9 +151,9 @@ export function RemarkCell({ source, item, allItems }: Props) {
   async function handleSquareOffToggle(partnerId: string) {
     setBusy(true);
     try {
-      const updated = isSquared
-        ? await setSquareOff(session.meta.id, { a: item.globalId, b: partners[0]! }, false)
-        : await setSquareOff(session.meta.id, { a: item.globalId, b: partnerId }, true);
+      const updated = group
+        ? await setSquareOff(session.meta.id, { a: row.globalId, b: group.undoWith }, false)
+        : await setSquareOff(session.meta.id, { a: row.globalId, b: partnerId }, true);
       updateSession(updated);
     } catch (err) {
       window.alert(err instanceof ApiError ? err.message : 'Failed to update square-off.');
@@ -255,7 +166,7 @@ export function RemarkCell({ source, item, allItems }: Props) {
   async function handleAddPartner(partnerId: string) {
     setBusy(true);
     try {
-      const updated = await setSquareOff(session.meta.id, { a: item.globalId, b: partnerId }, true);
+      const updated = await setSquareOff(session.meta.id, { a: row.globalId, b: partnerId }, true);
       updateSession(updated);
     } catch (err) {
       window.alert(err instanceof ApiError ? err.message : 'Failed to add to square-off group.');
@@ -264,11 +175,11 @@ export function RemarkCell({ source, item, allItems }: Props) {
     }
   }
 
-  const disabled = lockedFor(moduleForResolvableId(item.globalId)) || busy;
+  const disabled = lockedFor(row.module) || busy;
 
   return (
     <div className="flex items-center gap-1">
-      {isSquared && !isGroupParent ? (
+      {group && !group.parent ? (
         // Child row — the group is reviewed and managed from the parent
         // (largest-magnitude) row alone; duplicating the net/add-partner/
         // explain controls on every member was cluttered and, worse,
@@ -279,32 +190,32 @@ export function RemarkCell({ source, item, allItems }: Props) {
             type="button"
             className="btn btn-sm"
             disabled={disabled}
-            onClick={() => handleSquareOffToggle(partners[0]!)}
+            onClick={() => handleSquareOffToggle(group.undoWith)}
           >
             Undo
           </button>
         </div>
-      ) : isSquared ? (
+      ) : group ? (
         <div className="flex items-center gap-2 text-tiny flex-wrap">
           <span className="tag tag-pur">🔗 Squared off</span>
-          {groupPartnerItems.length > 0 && (
+          {group.others.length > 0 && (
             <span className="inline-flex items-center gap-1 flex-wrap text-ink-3">
               with
-              {groupPartnerItems.map((p) => (
+              {group.others.map((p) => (
                 <span key={p.globalId} className="tag tag-neutral">
                   {p.globalId} ({fmt(p.diff)})
                 </span>
               ))}
             </span>
           )}
-          {netUnresolved && (
-            <span className={`tag ${residualEntry ? 'tag-ok' : 'tag-warn'}`}>
-              {residualEntry ? '✓' : '⚠'} Net {net! > 0 ? '+' : ''}
-              {fmt(net!)}
-              {residualEntry ? ` — ${residualEntry.remark}` : ''}
+          {group.netOpen && (
+            <span className={`tag ${group.residualRemark ? 'tag-ok' : 'tag-warn'}`}>
+              {group.residualRemark ? '✓' : '⚠'} Net {group.net > 0 ? '+' : ''}
+              {fmt(group.net)}
+              {group.residualRemark ? ` — ${group.residualRemark}` : ''}
             </span>
           )}
-          {netUnresolved && eligibleAdditionalPartners.length > 0 && (
+          {group.netOpen && group.addable.length > 0 && (
             <select
               className="field-input flex-1 min-w-0"
               disabled={disabled}
@@ -312,22 +223,22 @@ export function RemarkCell({ source, item, allItems }: Props) {
               onChange={(e) => e.target.value && handleAddPartner(e.target.value)}
             >
               <option value="">+ Square off another against this…</option>
-              {eligibleAdditionalPartners.map((p) => (
+              {group.addable.map((p) => (
                 <option key={p.globalId} value={p.globalId}>
                   {p.globalId} ({fmt(p.diff)})
                 </option>
               ))}
             </select>
           )}
-          {netUnresolved && (
+          {group.netOpen && (
             <select
               className="field-input flex-1 min-w-0"
-              value={residualEntry?.remark ?? ''}
+              value={group.residualRemark ?? ''}
               disabled={disabled}
               onChange={(e) => handleResidualRemarkChange(e.target.value)}
             >
               <option value="">Explain residual…</option>
-              {residualRemarkOptions.map((r) => (
+              {REMARKS_FOR[group.residualSide].map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
@@ -338,14 +249,14 @@ export function RemarkCell({ source, item, allItems }: Props) {
             type="button"
             className="btn btn-sm"
             disabled={disabled}
-            onClick={() => handleSquareOffToggle(partners[0]!)}
+            onClick={() => handleSquareOffToggle(group.undoWith)}
           >
             Undo
           </button>
         </div>
       ) : (
         <>
-          {!entry && eligiblePartners.length > 0 && (
+          {!row.entryId && row.partners.length > 0 && (
             <select
               className="field-input flex-1 min-w-0"
               disabled={disabled}
@@ -353,7 +264,7 @@ export function RemarkCell({ source, item, allItems }: Props) {
               onChange={(e) => e.target.value && handleSquareOffToggle(e.target.value)}
             >
               <option value="">Square off against…</option>
-              {eligiblePartners.map((p) => (
+              {row.partners.map((p) => (
                 <option key={p.globalId} value={p.globalId}>
                   {p.globalId} ({fmt(p.diff)})
                 </option>
@@ -363,7 +274,7 @@ export function RemarkCell({ source, item, allItems }: Props) {
 
           <select
             className="field-input flex-1 min-w-0"
-            value={entry?.remark ?? ''}
+            value={row.remark ?? ''}
             disabled={disabled}
             onChange={(e) => handleRemarkChange(e.target.value)}
           >
