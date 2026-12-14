@@ -31,6 +31,9 @@ interface Props {
   /** Admin-only manual outlet pick — `undefined` means "auto-detect from the ZIP's terminal store name", the same as before this existed. Ignored (never rendered) for a GM, who has exactly one outlet already. */
   outlet?: OutletCode | undefined;
   onOutletChange?: (outlet: OutletCode | undefined) => void;
+  /** "Closed / no sales": the only way the API accepts a Payment Report with no payments (PUNT 27 Nov). */
+  closedDay: boolean;
+  onClosedDayChange: (closed: boolean) => void;
 }
 
 /** Kept off-screen rather than `display:none` so labels and keyboard focus work. */
@@ -47,6 +50,8 @@ export function UploadPanel({
   onRequestApproval,
   outlet,
   onOutletChange,
+  closedDay,
+  onClosedDayChange,
 }: Props) {
   const user = useCurrentUser();
   const mainInput = useRef<HTMLInputElement>(null);
@@ -252,6 +257,11 @@ export function UploadPanel({
             <FilePill role="digitory" file={files.digitory} onRemove={() => removeFile('digitory')} />
           </div>
         )}
+
+        <label className="flex items-center gap-2 mt-3 text-tiny text-ink-3">
+          <input type="checkbox" checked={closedDay} onChange={(e) => onClosedDayChange(e.target.checked)} />
+          Closed / no sales — the outlet took no payments all day
+        </label>
 
         {error && (
           <div className="alert alert-err mt-4">

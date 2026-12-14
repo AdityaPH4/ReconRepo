@@ -37,6 +37,7 @@ export function ReconciliationApp() {
   // an admin) — left as-is across a Clear, since it's a sticky testing
   // setting, not part of the file selection it sits next to.
   const [outlet, setOutlet] = useState<OutletCode | undefined>(undefined);
+  const [closedDay, setClosedDay] = useState(false);
   // Fallback business date for a zero-transaction upload — pre-filled from
   // the dashboard's own `today` once it loads (see `onLoad` below), but
   // never clobbered afterward so a GM's own edit (e.g. backfilling an older
@@ -71,6 +72,7 @@ export function ReconciliationApp() {
         hdfc_link: files.hdfc_link,
         digitory: files.digitory,
         outlet,
+        closedDay,
       });
       setSession(dto);
     } catch (err) {
@@ -178,6 +180,7 @@ export function ReconciliationApp() {
             onRun={run}
             onClear={() => {
               setFiles({});
+              setClosedDay(false);
               setError(null);
               setApprovalBlock(null);
             }}
@@ -187,6 +190,8 @@ export function ReconciliationApp() {
             onRequestApproval={askForApproval}
             outlet={outlet}
             onOutletChange={setOutlet}
+            closedDay={closedDay}
+            onClosedDayChange={setClosedDay}
           />
           </div>
           </div>

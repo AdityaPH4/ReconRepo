@@ -132,6 +132,7 @@ sessionsRouter.post('/', upload.fields([...UPLOAD_FIELDS]), async (req, res, nex
       ...(digitory ? { digitory: { buffer: digitory.buffer, originalName: digitory.originalname } } : {}),
       ...(outletOverride ? { outletOverride } : {}),
       ...(gmOutlet ? { gmOutlet } : {}),
+      ...(req.body.closedDay === 'true' ? { closedDay: true } : {}),
     });
 
     // Resubmitting an already-submitted date goes through two stacked

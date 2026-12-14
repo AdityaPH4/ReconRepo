@@ -78,6 +78,8 @@ export interface RunInputFiles {
   digitory?: { buffer: Buffer; originalName: string };
   /** Admin-only manual outlet pick (see `routes/sessions.ts`) — wins over whatever the ZIP's terminal store name would otherwise detect. */
   outletOverride?: OutletCode;
+  /** The GM's "Closed / no sales" tick: the only way a Payment Report with no payments is accepted (PUNT 27 Nov). */
+  closedDay?: boolean;
   /**
    * The requesting GM's own assigned outlet (`req.user.outlet`). When set,
    * it wins unconditionally over ZIP-based detection and over
@@ -114,12 +116,32 @@ export interface RunOutcome {
 /** Default outlet when the ZIP's store name matches nothing known. */
 const FALLBACK_OUTLET: OutletCode = 'BLRT';
 
+/**
+ * A ZIP with payments but none on the business day or the next morning is another day's export (PUNT 27 Nov was uploaded with
+ * 21–22 Nov's). A closed day's ZIP may still hold the night before's after-midnight payments, dated the business day itself.
+ */
+function zipForOtherDays(inside: readonly ZipRow[], filtered: readonly ZipRow[], bizDate: string): string | null {
+  if (inside.length) return null;
+  const day = (s: string) => /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s)?.slice(1).reverse().join('-');
+  const days = [...new Set(filtered.filter((r) => r._fReason === 'Outside business window').map((r) => day(r.date)))].filter((d): d is string => !!d).sort();
+  const nextDay = new Date(Date.parse(`${bizDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  if (!days.length || days.includes(bizDate) || days.includes(nextDay)) return null;
+  const span = days.length === 1 ? days[0] : `${days[0]} to ${days[days.length - 1]}`;
+  return `The Pinelabs ZIP has no payments for ${bizDate}: its payments are from ${span}. Download the All Transactions export for ${bizDate} and upload again.`;
+}
+
 export async function runReconciliation(files: RunInputFiles): Promise<RunOutcome> {
   const warnings: string[] = [];
 
   // 1–2. Payment Report drives the business date, and the date drives the window.
   const { rows: prData, bizDate } = parsePaymentReport(files.pr.buffer.toString('utf8'));
   if (!prData.length) {
+    if (!files.closedDay) {
+      throw new BadRequestError(
+        'The Payment Report has no payments. If the outlet was closed all day, tick "Closed / no sales" and upload again; ' +
+          'otherwise export the Payment Report for this day from the POS again.',
+      );
+    }
     warnings.push(
       'No transaction rows found in the Payment Report — treating this as a zero-transaction/closed day. ' +
         'If this outlet was not actually closed, check this is the correct POS Payment Report export before submitting.',
@@ -162,6 +184,8 @@ export async function runReconciliation(files: RunInputFiles): Promise<RunOutcom
 
   // 3. Terminal rows, filtered through the window.
   const { inside, filtered } = await parseTransactionsZip(files.zip.buffer, win);
+  const otherDays = zipForOtherDays(inside, filtered, civilToISO(effectiveBizDate));
+  if (otherDays) throw new BadRequestError(otherDays);
   if (!inside.length && !filtered.length) {
     warnings.push(
       'No transaction rows found inside the ZIP — treating this as a zero-transaction/closed day. ' +
