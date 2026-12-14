@@ -17,8 +17,8 @@ describe('Angel Tree Card', () => {
     assert.deepEqual(state.entries.map((e) => [e.remark, e.amount, e.angelTreeCards]), [['Angel Tree Card', 1200, 2]]);
   });
 
-  it('refuses a difference below ₹500, more cards than the amount covers, and no card count', () => {
-    assert.throws(() => angel(400, 1), /500/);
+  it('refuses a difference below ₹550 (the card price since 14 Dec), more cards than the amount covers, and no card count', () => {
+    assert.throws(() => angel(500, 1), /550/);
     assert.throws(() => angel(1200, 3), /1 or 2/);
     assert.throws(() => angel(1200, null), /How many/);
   });

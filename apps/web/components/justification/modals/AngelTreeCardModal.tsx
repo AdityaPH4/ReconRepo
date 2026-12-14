@@ -3,7 +3,7 @@
 /** "Angel Tree Card": the whole payment goes to the cards, so only the number sold is asked. The server checks the count fits the amount and its message is shown as is. */
 
 import { useState } from 'react';
-import { fmt } from '@toit/recon-core/display';
+import { ANGEL_TREE_CARD_PRICE, fmt } from '@toit/recon-core/display';
 import { ApiError, addJustificationEntry } from '@/lib/api';
 import { ModalShell } from '../ModalShell';
 import type { ModalProps } from '../types';
@@ -50,7 +50,7 @@ export function AngelTreeCardModal({ session, request, onClose, onSaved }: Modal
       }
     >
       <p className="text-body mb-3">
-        Payment: <strong>{fmt(request.amount)}</strong> — all of it goes to Angel Tree Cards (₹500 each).
+        Payment: <strong>{fmt(request.amount)}</strong> — all of it goes to Angel Tree Cards (₹{ANGEL_TREE_CARD_PRICE} each).
       </p>
       {error && (
         <div className="alert alert-warn mb-3">

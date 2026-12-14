@@ -15,17 +15,20 @@ describe('Angel Tree Card', () => {
     assert.ok(!(REMARKS_SHORTAGE as readonly string[]).includes('Angel Tree Card'));
   });
 
-  it('cannot justify a difference below ₹500', () => {
-    assert.equal(ANGEL_TREE_CARD_PRICE, 500);
-    assert.match(angelTreeCardsError(499, 1) ?? '', /500/);
+  // 14 Dec 2026: a card is ₹550, not ₹500 (BLRT 12–13 Dec: 1 card ₹550, 2 cards ₹1,100, 9 cards ₹4,950).
+  it('cannot justify a difference below ₹550', () => {
+    assert.equal(ANGEL_TREE_CARD_PRICE, 550);
+    assert.match(angelTreeCardsError(549, 1) ?? '', /550/);
+    assert.match(angelTreeCardsError(500, 1) ?? '', /550/);
   });
 
-  it('takes the whole payment, with 1 to amount÷500 cards: ₹700 is 1 card, ₹1,200 is 1 or 2 but never 3', () => {
-    assert.equal(angelTreeCardsError(700, 1), null);
-    assert.ok(angelTreeCardsError(700, 2));
-    assert.equal(angelTreeCardsError(1200, 1), null);
-    assert.equal(angelTreeCardsError(1200, 2), null);
-    assert.ok(angelTreeCardsError(1200, 3));
+  it('takes the whole payment, with 1 to amount÷550 cards: ₹550 is 1 card, ₹1,100 is 1 or 2, ₹4,950 up to 9 but never 10', () => {
+    assert.equal(angelTreeCardsError(550, 1), null);
+    assert.ok(angelTreeCardsError(550, 2));
+    assert.equal(angelTreeCardsError(1100, 2), null);
+    assert.ok(angelTreeCardsError(1100, 3));
+    assert.equal(angelTreeCardsError(4950, 9), null);
+    assert.ok(angelTreeCardsError(4950, 10));
   });
 
   it('needs a whole number of at least one card', () => {

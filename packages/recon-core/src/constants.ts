@@ -59,10 +59,10 @@ export const REMARKS_SHORTAGE_WITH_TDS = [...REMARKS_SHORTAGE, 'TDS Deducted'] a
  */
 export const ROUTINE_REMARKS = ['Tips', 'Advance Received', 'Advance Applied', 'Bill on Hold Cleared', 'Angel Tree Card'] as const;
 
-/** An Angel Tree Card costs ₹500; a guest may pay more for one, and the whole payment counts towards the card. */
-export const ANGEL_TREE_CARD_PRICE = 500;
+/** An Angel Tree Card costs ₹550 (₹500 until 14 Dec 2026, a mistake); a guest may pay more for one, and the whole payment counts towards the card. */
+export const ANGEL_TREE_CARD_PRICE = 550;
 
-/** Why an "Angel Tree Card" justification of `amount` for `cards` cards is refused, or null when it is fine: at least ₹500, and a whole number of cards from 1 to amount ÷ 500 (₹1,200 → 1 or 2, never 3). */
+/** Why an "Angel Tree Card" justification of `amount` for `cards` cards is refused, or null when it is fine: at least ₹550, and a whole number of cards from 1 to amount ÷ 550 (₹1,100 → 1 or 2, never 3). */
 export function angelTreeCardsError(amount: number, cards: number | null | undefined): string | null {
   const max = Math.floor((amount + 0.005) / ANGEL_TREE_CARD_PRICE);
   if (max < 1) return `An Angel Tree Card needs at least ₹${ANGEL_TREE_CARD_PRICE} — this difference is smaller.`;
