@@ -1061,14 +1061,12 @@ export interface ApiErrorDTO {
   details?: Record<string, string>;
   /**
    * Set on specific, machine-handleable error conditions so the frontend
-   * can react without string-matching `error`: `APPROVAL_REQUIRED` on the
-   * "already reconciled today" block; `BUSINESS_DATE_REQUIRED` when a
-   * zero-transaction Payment Report has no date of its own and no manual
-   * override was given either; `RESUBMISSION_LOCKED` when the day right
-   * after this one has already been submitted — unlike `APPROVAL_REQUIRED`,
-   * there is no request-approval path out of this one, for anyone.
+   * can react without string-matching `error`: `APPROVAL_REQUIRED` when an
+   * already-submitted day (sealed or not) needs an admin's approval to be
+   * redone; `BUSINESS_DATE_REQUIRED` when a zero-transaction Payment Report
+   * has no date of its own and no manual override was given either.
    */
-  code?: 'APPROVAL_REQUIRED' | 'BUSINESS_DATE_REQUIRED' | 'RESUBMISSION_LOCKED';
+  code?: 'APPROVAL_REQUIRED' | 'BUSINESS_DATE_REQUIRED';
   outlet?: OutletCode;
   businessDate?: string;
 }

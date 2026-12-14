@@ -2,13 +2,14 @@
  * Two gates on re-running an already-submitted day, stacked — both must
  * pass, in this order:
  *
- * 1. `assertNotLockedByNextDay` — a hard, absolute lock: once the very next
- *    calendar day has itself been submitted, this day can never be
- *    resubmitted by anyone, admin included. There is no approval path
- *    around it (unlike gate 2 below) — once time has moved past a day, its
- *    books are sealed. A day that was never submitted, or whose next day
- *    hasn't been submitted (yet, or ever — days can now be done out of
- *    order, see the removed sequential date gate), has nothing to lock.
+ * 1. `assertNotLockedByNextDay` — the seal: once the very next calendar day
+ *    has itself been submitted, this day is sealed for everyone, admin
+ *    included, until an admin approves a request for that outlet-day (the
+ *    same requests as gate 2; it then stays open, like a re-run approval).
+ *    It used to have no way through at all, which left PUNT 27 Nov — submitted
+ *    with an empty Payment Report — impossible to redo. A day that was never
+ *    submitted, or whose next day hasn't been submitted (yet, or ever — days
+ *    can be done out of order), has nothing to seal.
  *
  * 2. `assertReconAllowed` — the softer, approvable gate: re-running
  *    reconciliation for the same outlet+business-date is always allowed
@@ -39,29 +40,21 @@ export class ApprovalRequiredError extends Error {
   }
 }
 
-export class ResubmissionLockedError extends Error {
-  readonly status = 409;
-  constructor(
-    message: string,
-    readonly outlet: OutletCode,
-    readonly businessDate: string,
-  ) {
-    super(message);
-    this.name = 'ResubmissionLockedError';
-  }
-}
-
 function addDays(iso: string, n: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
 
+/** An admin has approved a request for this outlet-day. */
+async function approved(outlet: OutletCode, businessDate: string): Promise<boolean> {
+  const approvals = await getApprovalStore().list({ outlet, status: 'approved' });
+  return approvals.some((a) => a.businessDate === businessDate);
+}
+
 /**
- * Throws `ResubmissionLockedError` if `businessDate` has already been
- * submitted AND the day right after it has also already been submitted.
- * Checked for every role, including admin — this is the one gate in this
- * file with no approval path around it.
+ * Throws `ApprovalRequiredError` if `businessDate` has already been submitted AND the day right after it has too, unless an
+ * admin approved a request for it. Checked for every role, including admin.
  */
 export async function assertNotLockedByNextDay(outlet: OutletCode, businessDate: string | null): Promise<void> {
   if (!businessDate) return;
@@ -72,10 +65,10 @@ export async function assertNotLockedByNextDay(outlet: OutletCode, businessDate:
 
   const nextDay = addDays(businessDate, 1);
   const nextDaySubmitted = submitted.some((s) => s.businessDate === nextDay);
-  if (!nextDaySubmitted) return;
+  if (!nextDaySubmitted || (await approved(outlet, businessDate))) return;
 
-  throw new ResubmissionLockedError(
-    `Submission for ${businessDate} is locked — ${nextDay} has already been submitted. No approval can unlock this.`,
+  throw new ApprovalRequiredError(
+    `${outlet} ${businessDate} is sealed — ${nextDay} has already been submitted. Ask an admin to approve reopening it.`,
     outlet,
     businessDate,
   );
@@ -89,9 +82,7 @@ export async function assertReconAllowed(outlet: OutletCode, businessDate: strin
   const alreadySubmitted = existing.some((s) => s.businessDate === businessDate);
   if (!alreadySubmitted) return;
 
-  const approvals = await getApprovalStore().list({ outlet, status: 'approved' });
-  const covered = approvals.some((a) => a.businessDate === businessDate);
-  if (covered) return;
+  if (await approved(outlet, businessDate)) return;
 
   throw new ApprovalRequiredError(
     `${outlet} has already been submitted for ${businessDate} today. Ask an admin to approve a re-run.`,
