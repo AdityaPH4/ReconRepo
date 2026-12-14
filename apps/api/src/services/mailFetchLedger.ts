@@ -39,6 +39,14 @@ export const TERMINAL_OUTLETS: Record<string, string> = {
   'hdfc_card|43156170': 'PUNT', 'hdfc_card|43156171': 'PUNT', 'hdfc_card|73879': 'BLRT', // 73879: HDFC "Corporate Email MPR" — BLRT's card terminal (user, 14 Dec)
 };
 
+/**
+ * Terminals whose payments MPR ignores entirely: never staged, matched or listed. 0790431A0276480 takes payments at special
+ * events, which are not reconciled here (the user, 14 Dec 2026).
+ */
+export const IGNORED_TERMINALS: ReadonlySet<string> = new Set(['kotak|0276480']);
+
+export const isIgnoredTerminal = (bank: string, terminal: string): boolean => IGNORED_TERMINALS.has(`${bank}|${terminal}`);
+
 export const outletOfTerminal = (bank: 'kotak' | 'hdfc_upi' | 'hdfc_card', terminal: string): string | null => TERMINAL_OUTLETS[`${bank}|${terminal}`] ?? null;
 
 /** Furthest back a normal run reaches: covers a late or skipped day; anything older is a manual backfill. */

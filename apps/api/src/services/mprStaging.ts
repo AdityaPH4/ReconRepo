@@ -17,7 +17,7 @@
 
 import type { AdapterKey, AmexMprRow, MatchResult, MprRow, ParsedMprFile, UnexpectedMprRow } from '@toit/mpr-core';
 import type { StagedBank, StagedRow, StagedRowInput } from '../storage/types.js';
-import { addDays, classifyFile, outletOfTerminal } from './mailFetchLedger.js';
+import { addDays, classifyFile, isIgnoredTerminal, outletOfTerminal } from './mailFetchLedger.js';
 
 /**
  * Banks whose files go through staging, by the adapter the file resolves to (AMEX: from its contents — see `mprIngestService.ts`).
@@ -57,6 +57,7 @@ export function toStagedRows(parsed: ParsedMprFile, bank: StagedBank, originalNa
   // shortcut: Pinelabs rows carry a Store Name that could name the outlet and shorten the wait; read it if late outlets hold rows back too long.
   const terminalBank = bank === 'kotak' || bank === 'hdfc_upi' || bank === 'hdfc_card' ? bank : null;
   const terminal = terminalBank ? classifyFile(originalName)?.terminal ?? '' : '';
+  if (terminalBank && isIgnoredTerminal(terminalBank, terminal)) return []; // e.g. Kotak 0276480: special events, not reconciled
   const outlet = terminalBank ? outletOfTerminal(terminalBank, terminal) : null;
   const seen = new Map<string, number>();
   const out: StagedRowInput[] = [];
@@ -104,7 +105,7 @@ export interface PartitionContext {
  * the day before — a 1 AM sale is dated the next day but belongs to the previous POS day — that are not yet submitted.
  * A file that names no terminal (AMEX, Pinelabs, Payment Link) waits on every outlet. A terminal nobody has mapped waits on
  * nothing: it is listed at once, so someone sees it and maps it, and it stays staged so it still matches if it turns out to be
- * an outlet's (Kotak 0276480's 1,868 payments sat unseen behind every outlet's late days). Null when the row's date can't be
+ * an outlet's (1,868 payments from an unmapped Kotak terminal sat unseen behind every outlet's late days). Null when the row's date can't be
  * read: nothing it could wait on.
  */
 export function missingDays(row: Pick<StagedRow, 'txnDate' | 'outlet'> & { terminal?: string }, ctx: PartitionContext): string[] | null {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { runMatch, type MprRow, type ParsedMprFile, type TaggedLedgerRow } from '@toit/mpr-core';
-import { outletOfTerminal } from '../src/services/mailFetchLedger.ts';
+import { isIgnoredTerminal, outletOfTerminal } from '../src/services/mailFetchLedger.ts';
 import { missingDays, partitionStaged, readyToReport, rowIdentity, rowsToParsedFiles, toStagedRows, unexpectedIdentity, withCurrentOutlet, type PartitionContext } from '../src/services/mprStaging.ts';
 import type { StagedRow } from '../src/storage/types.ts';
 
@@ -65,6 +65,14 @@ describe('toStagedRows()', () => {
     assert.equal(outletOfTerminal('kotak', '0215585'), 'PUNT');
   });
 
+  // 14 Dec 2026: 0790431A0276480 takes payments at special events, which are not reconciled here.
+  it('never stages a payment from Kotak 0790431A0276480 (special events)', () => {
+    const rows = [kotakRow('276480000001', { _file: '0790431A0276480_2026_12_05.xlsx' })];
+    assert.deepEqual(toStagedRows(file(rows, '0790431A0276480_2026_12_05.xlsx'), 'kotak', '0790431A0276480_2026_12_05.xlsx', '2026-10-01'), []);
+    assert.equal(isIgnoredTerminal('kotak', '0276480'), true);
+    assert.equal(isIgnoredTerminal('kotak', '0172757'), false);
+  });
+
   it('maps HDFC UPI HNB399 ("TOIT BREWPUB PUNE 2", a ₹1 test on 8 Dec) to PUNT', () => {
     assert.equal(outletOfTerminal('hdfc_upi', 'HNB399'), 'PUNT');
   });
@@ -82,7 +90,7 @@ describe('withCurrentOutlet()', () => {
 
   it('leaves a file that names no terminal alone (AMEX, Pinelabs, Payment Link), and an unmapped terminal with none', () => {
     const amex = staged(kotakRow('777777777777'), { bank: 'amex', terminal: '', outlet: null });
-    const unknown = staged(kotakRow('888888888888'), { terminal: '0276480', outlet: null });
+    const unknown = staged(kotakRow('888888888888'), { terminal: '0999999', outlet: null });
     assert.equal(withCurrentOutlet(amex).outlet, null);
     assert.equal(withCurrentOutlet(unknown).outlet, null);
   });
@@ -108,8 +116,8 @@ describe('readyToReport()', () => {
     assert.equal(readyToReport(row({ outlet: null }), ctx(all.filter((k) => k !== 'PUNT|2026-11-16'))), false);
   });
 
-  it('lists an unknown terminal at once instead of holding it for every outlet (Kotak 0276480: 1,868 payments on 4–5 Dec)', () => {
-    const unknown = { txnDate: '2026-12-04', outlet: null, terminal: '0276480' };
+  it('lists an unknown terminal at once instead of holding it for every outlet (an unmapped Kotak terminal: 1,868 payments sat unseen)', () => {
+    const unknown = { txnDate: '2026-12-04', outlet: null, terminal: '0999999' };
     assert.deepEqual(missingDays(unknown, ctx([])), []);
     assert.equal(readyToReport(unknown, ctx([])), true);
     assert.equal(readyToReport({ ...unknown, txnDate: null }, ctx([])), false); // still needs a date to be filed under

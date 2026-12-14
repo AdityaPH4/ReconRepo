@@ -508,14 +508,27 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(await getMprStagingStore().listAll(), []);
     assert.equal((await getMprSessionStore().get(later.mprSessionId!))!.result.unexpected.length, 0);
   });
-  it('lists an unknown terminal\'s payment at once, and keeps it staged in case the terminal turns out to be an outlet\'s (Kotak 0276480, 4–5 Dec)', async () => {
+  it('lists an unknown terminal\'s payment at once, and keeps it staged in case the terminal turns out to be an outlet\'s (an unmapped Kotak terminal)', async () => {
     const s3 = new FakeS3();
-    dropKotak(s3, 41, [{ rrn: '410000000041', txnDate: '04-DEC-2026' }], '0276480', '2026_12_05');
+    dropKotak(s3, 41, [{ rrn: '410000000041', txnDate: '04-DEC-2026' }], '0999999', '2026_12_05');
     const res = await run(s3);
-    assert.deepEqual([res.staging.emitted, res.staging.unmappedTerminals], [1, ['kotak 0276480']]);
+    assert.deepEqual([res.staging.emitted, res.staging.unmappedTerminals], [1, ['kotak 0999999']]);
     const unexpected = (await getMprSessionStore().get(res.mprSessionId!))!.result.unexpected;
     assert.deepEqual(unexpected.map((u) => [u.rrn, u.outlet ?? null, u.txnDate]), [['410000000041', null, '2026-12-04']]);
     assert.deepEqual((await getMprStagingStore().listAll()).map((r) => r.rrn), ['410000000041']);
+  });
+
+  it('ignores Kotak 0790431A0276480 (special events): its file is filed away with nothing staged or listed, and rows already staged from it are dropped', async () => {
+    const row = { rrn: '276480000099', grossAmount: 900, txnDate: '2026-12-05', txnDateRaw: '05-DEC-2026', settlementDate: '2026-12-06', _source: 'KOTAK', _file: '0790431A0276480_2026_12_06.xlsx' } as const;
+    await getMprStagingStore().insertRows([
+      { bank: 'kotak', identity: rowIdentity(row), occurrence: 1, rrn: row.rrn, txnDate: row.txnDate, terminal: '0276480', outlet: null, fileName: row._file, row },
+    ]);
+    const s3 = new FakeS3();
+    dropKotak(s3, 46, [{ rrn: '276480000046', txnDate: '05-DEC-2026' }], '0276480', '2026_12_06');
+    const res = await run(s3);
+    assert.deepEqual([res.staging.loaded, res.staging.emitted, res.staging.unmappedTerminals], [0, 0, []]);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.deepEqual(s3.keys('mpr-inbound/pending/'), []);
   });
 
   it("waits a card row staged before its terminal was mapped on that outlet's day, not every outlet's (PUNT card 29–30 Nov)", async () => {

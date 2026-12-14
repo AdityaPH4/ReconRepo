@@ -1,6 +1,6 @@
 /**
  * The 14 Dec MPR audit found inputs missing for days or weeks with nothing on screen saying so: AMEX sent nothing for 3–8 Dec,
- * BLRT's HDFC card report never came, Kotak terminal 0276480's 1,868 payments sat behind every outlet's late days, and 6,376
+ * BLRT's HDFC card report never came, an unmapped Kotak terminal's 1,868 payments sat behind every outlet's late days, and 6,376
  * payments waited on 13 unsubmitted POS days.
  */
 
@@ -47,15 +47,15 @@ describe('mprInputs()', () => {
     assert.equal(feed('hdfc_upi', 'HNB400')!.late, false); // not a daily terminal: a quiet spell is normal
   });
 
-  it('lists an unknown terminal with its payments, and each unsubmitted POS day with the payments it holds (Kotak 0276480; BAGT 4 Dec)', () => {
+  it('lists an unknown terminal with its payments, and each unsubmitted POS day with the payments it holds (an unmapped Kotak terminal; BAGT 4 Dec)', () => {
     const staged = [
-      row('100000000001', '2026-12-04', { terminal: '0276480', outlet: null }),
-      row('100000000002', '2026-12-05', { terminal: '0276480', outlet: null }),
+      row('100000000001', '2026-12-04', { terminal: '0999999', outlet: null }),
+      row('100000000002', '2026-12-05', { terminal: '0999999', outlet: null }),
       row('100000000003', '2026-12-04'),
       row('100000000004', null),
     ];
     const out = mprInputs({ ...base, staged, ctx: { ...base.ctx, submitted: new Set(['BAGT|2026-12-03']) } });
-    assert.deepEqual(out.unknownTerminals, [{ bank: 'kotak', terminal: '0276480', payments: 2, amount: 1000, from: '2026-12-04', to: '2026-12-05' }]);
+    assert.deepEqual(out.unknownTerminals, [{ bank: 'kotak', terminal: '0999999', payments: 2, amount: 1000, from: '2026-12-04', to: '2026-12-05' }]);
     assert.deepEqual(out.heldForPosDays, [{ outlet: 'BAGT', date: '2026-12-04', payments: 1, amount: 500 }]);
     assert.equal(out.undated, 1);
     assert.equal(out.problems, out.feeds.filter((f) => f.late).length + 1 + 1 + 1);

@@ -7,7 +7,7 @@
 import type { MprInputsDTO } from '@toit/contracts';
 import type { AmexMprRow, CounterBank, MprRow } from '@toit/mpr-core';
 import type { StagedRow } from '../storage/types.js';
-import { addDays, MAIL_SOURCES, missingDaily, type Ledger } from './mailFetchLedger.js';
+import { addDays, isIgnoredTerminal, MAIL_SOURCES, missingDaily, type Ledger } from './mailFetchLedger.js';
 import { missingDays, type PartitionContext } from './mprStaging.js';
 
 /** AMEX and Pinelabs send no file on a quiet day, but never this long. */
@@ -35,6 +35,7 @@ export function mprInputs({ ledger, today, staged, ctx, counters }: MprInputsSou
   for (const key of Object.keys(ledger ?? {})) {
     const [bank, terminal, date] = key.split('|') as [string, string, string];
     const k = `${bank}|${terminal}`;
+    if (isIgnoredTerminal(bank, terminal)) continue;
     if (date > (last.get(k) ?? '')) last.set(k, date);
   }
   if (ledger) for (const k of daily) if (!last.has(k)) last.set(k, '');
