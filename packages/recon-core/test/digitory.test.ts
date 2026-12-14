@@ -258,3 +258,32 @@ describe('Digitory completeness and submit gate', () => {
     assert.equal(canSubmit({ ...base, justification: emptyJustificationState() }).perSource.digitory, true);
   });
 });
+
+// 14 Dec 2026: a Payment Gateway payment with no Auth Code can't be checked, so it is flagged and left out of the payment
+// total; the gap to the drawer is the GM's to explain. BAGT 4 Dec had one (₹300).
+describe('Digitory — a payment with no Auth Code', () => {
+  const PR = [
+    'Payment Report,Toit(Toit Bangalore - Mahadevapura),From : 26/11/2026  To : 26/11/2026,Generated On : 27-Nov-2026 03:24 PM',
+    'Order No,Vendor ID,Transaction Date,Customer Name,Employee Name,Payment Type,Payment Name,Reason,Comment,Card Number,Auth Code,Amount,Tips,Bank Name,Retrieval Ref. No',
+    "11058626,,26-Nov-2026 16:11:43,Rash,,PAYMENT_GATEWAY,PAYMENT_GATEWAY,,,,'221415339287',52000.00,0.00,,",
+    '11058627,,26-Nov-2026 17:00:00,Vinod,,PAYMENT_GATEWAY,PAYMENT_GATEWAY,,,,,3000.00,0.00,,',
+  ].join('\n');
+  const SUMMARY = ['DRAWER SUMMARY', 'PAYMENT_GATEWAY,55000.00', 'Closing Balance,0.00'].join('\n');
+
+  it('is left out of the payment total and listed as ambiguous: drawer ₹55,000, payments ₹52,000, ₹3,000 for the GM to explain', () => {
+    const { rows: prData } = parsePaymentReport(PR);
+    const result = reconcile({ prData, zipInside: [], digitoryRows: null, outlet: 'BAGT' });
+    assert.deepEqual(result.digitory!.map((r) => r.orderNo), ['11058626']);
+    assert.deepEqual(result.digitoryNoAuth!.map((r) => [r.orderNo, r.amount]), [['11058627', 3000]]);
+    const a = frsRowAmounts(digitoryMethod(), buildPRMap(prData), buildSumMap(parseSaleSummaryDrawerSection(SUMMARY)), {
+      prData, zipInside: [], upiHdfc: null, linkStmt: null, digitoryStmt: result.digitoryStmt,
+    });
+    assert.deepEqual([a.pr, a.drawerAmt, a.diff], [52000, 55000, 3000]);
+  });
+
+  it('is not sent to the Digitory Report match either (no "Only in POS — No RRN" row to remark)', () => {
+    const { rows: prData } = parsePaymentReport(PR);
+    const result = reconcile({ prData, zipInside: [], digitoryRows: parseDigitoryReport(DIGITORY_CSV, WIN), outlet: 'BAGT' });
+    assert.ok(!result.digitoryStmt!.onlyPOS.some((r) => r.orderNo === '11058627'));
+  });
+});

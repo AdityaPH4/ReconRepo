@@ -22,10 +22,19 @@ import type {
 } from '../types.js';
 import { money } from '../util/money.js';
 
-/** Payment name → total, summed over the Payment Report. Keyed case-insensitively — real exports vary casing (e.g. "SWIGGY-Online" vs configured "Swiggy-Online"). */
+/**
+ * A Payment Gateway (Digitory) payment with no Auth Code can't be checked against anything: it is left out of the payment
+ * total and listed as ambiguous, and the gap to the drawer is the GM's to explain (14 Dec 2026).
+ */
+export function isDigitoryWithoutAuthCode(r: PRRow): boolean {
+  return r.tab === 'digitory' && !(r.authCode ?? '').trim();
+}
+
+/** Payment name → total, summed over the Payment Report (without Payment Gateway payments that have no Auth Code). Keyed case-insensitively — real exports vary casing (e.g. "SWIGGY-Online" vs configured "Swiggy-Online"). */
 export function buildPRMap(prData: readonly PRRow[]): Record<string, number> {
   const prMap: Record<string, number> = {};
   for (const row of prData) {
+    if (isDigitoryWithoutAuthCode(row)) continue;
     const pn = (row.paymentName || '').trim().toLowerCase();
     prMap[pn] = (prMap[pn] || 0) + row.amount;
   }

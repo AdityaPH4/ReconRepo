@@ -114,7 +114,7 @@ function buildTiles(session: SessionDTO): Tile[] {
       id: 'digitory',
       label: 'Digitory',
       main: tabs.digitory.text,
-      note: `${result.digitory?.length ?? 0} Payment Report rows`,
+      note: `${result.digitory?.length ?? 0} Payment Report rows${result.digitoryNoAuth?.length ? ` · ${result.digitoryNoAuth.length} without Auth Code (ambiguous)` : ''}`,
       stat: tabs.digitory.tone,
     },
     {

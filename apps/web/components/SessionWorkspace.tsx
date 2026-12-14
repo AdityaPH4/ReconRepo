@@ -21,6 +21,7 @@ import { JustificationProvider } from '@/components/justification/JustificationP
 import { AdvancesPanel } from '@/components/panels/AdvancesPanel';
 import { AggregatePanel } from '@/components/panels/AggregatePanel';
 import { BillsOnHoldPanel } from '@/components/panels/BillsOnHoldPanel';
+import { DigitoryNoAuth } from '@/components/panels/DigitoryNoAuth';
 import { DigitoryPanel, HdfcLinkPanel } from '@/components/panels/HdfcLinkPanel';
 import { HdfcUpiPanel } from '@/components/panels/HdfcUpiPanel';
 import { PinelabsPanel } from '@/components/panels/PinelabsPanel';
@@ -214,6 +215,7 @@ function TransactionView({
             />
           </>
         ))}
+      {panel === 'digitory' && <DigitoryNoAuth rows={result.digitoryNoAuth ?? []} />}
 
       {panel === 'bills' && <BillsOnHoldPanel rows={result.bills} totals={totals.bills} />}
 

@@ -17,6 +17,7 @@ import type {
   ZipRow,
 } from '../types.js';
 import { groupAmexPR, matchAmex } from './amex.js';
+import { isDigitoryWithoutAuthCode } from './frs.js';
 import { matchTransactionLevel } from './match.js';
 
 /** Buckets Payment Report rows by the panel their payment name routes to. */
@@ -86,10 +87,11 @@ export function reconcile(input: ReconcileInput): ReconResult {
   // ── Optional: transaction-level Digitory ────────────────────────────────
   // Same shape as HDFC Link just above, keyed by Auth Code — neither side
   // carries an RRN, so the code is fed to the shared matcher as its key.
+  const digitory = byTab.digitory.filter((r) => !isDigitoryWithoutAuthCode(r));
   let digitoryStmt: ReconResult['digitoryStmt'] = null;
   if (digitoryRows && digitoryRows.length) {
     const byAuthCode = (r: PRRow): PRRow => ({ ...r, rrn: r.authCode });
-    digitoryStmt = matchTransactionLevel(byTab.digitory.map(byAuthCode), digitoryRows.map(byAuthCode));
+    digitoryStmt = matchTransactionLevel(digitory.map(byAuthCode), digitoryRows.map(byAuthCode));
   }
 
   // ── AMEX: auth code, then amount ────────────────────────────────────────
@@ -115,8 +117,9 @@ export function reconcile(input: ReconcileInput): ReconResult {
     bills: byTab.bills,
     bank: byTab.bank,
     hdfcLink: byTab.hdfc_link,
-    digitory: byTab.digitory,
+    digitory,
     digitoryStmt,
+    digitoryNoAuth: byTab.digitory.filter(isDigitoryWithoutAuthCode),
     other: byTab.other,
     zipFiltered: [],
   };

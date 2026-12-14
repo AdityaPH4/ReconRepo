@@ -133,6 +133,7 @@ export { reconcile } from './engine/reconcile.js';
 
 export {
   buildPRMap,
+  isDigitoryWithoutAuthCode,
   buildSumMap,
   frsMethodTotals,
   frsRowAmounts,

@@ -291,6 +291,8 @@ export interface ReconResult {
    */
   digitory?: PRRow[];
   digitoryStmt?: MatchResult<PRRow> | null;
+  /** Payment Gateway rows with no Auth Code: flagged as ambiguous, not in `digitory` nor any total (`isDigitoryWithoutAuthCode`). Absent before 14 Dec 2026. */
+  digitoryNoAuth?: PRRow[];
   other: PRRow[];
   zipFiltered: ZipRow[];
 }
