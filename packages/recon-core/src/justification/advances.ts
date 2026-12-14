@@ -69,9 +69,17 @@ export function isAdvanceClosed(advance: Advance): boolean {
   return advance.status === 'closed';
 }
 
-/** A New Year cover charge is only used on the night itself: the 31 Dec recon (`yyyy-12-31`). */
-export function coverChargeUsableOn(businessDate: string | null | undefined): boolean {
-  return /^\d{4}-12-31$/.test(businessDate ?? '');
+/** A New Year cover charge's event date: always 31 Dec of the recon's year — fixed, never typed in. */
+export function newYearEventDate(businessDate: string | null | undefined): string {
+  return `${(businessDate || new Date().toISOString()).slice(0, 4)}-12-31`;
+}
+
+/**
+ * A New Year cover charge is only applied on the night itself: the 31 Dec recon of the year it was taken. From 1 Jan the
+ * next year it is never offered again (14 Dec 2026: from 1 Jan 2027, no New Year cover charge can be applied).
+ */
+export function coverChargeUsableOn(businessDate: string | null | undefined, advance: { recordedDate: string }): boolean {
+  return !!businessDate && /^\d{4}-12-31$/.test(businessDate) && businessDate.slice(0, 4) === advance.recordedDate.slice(0, 4);
 }
 
 /**
@@ -84,6 +92,6 @@ export function eligibleAdvances(
   businessDate: string | null,
 ): EligibleAdvance[] {
   return advances
-    .filter((a) => isAdvanceOpen(a, applications) && (!a.isCoverCharge || coverChargeUsableOn(businessDate)))
+    .filter((a) => isAdvanceOpen(a, applications) && (!a.isCoverCharge || coverChargeUsableOn(businessDate, a)))
     .map((a) => ({ advance: a, balance: advanceBalance(a, applications) }));
 }

@@ -107,7 +107,7 @@ export {
 export type { SubmissionModule } from './justification/submissionModules.js';
 
 // The label an advance carries (from its own flag).
-export { advanceKind } from './justification/advances.js';
+export { advanceKind, newYearEventDate } from './justification/advances.js';
 
 // Types of what the server sends. No calculation is exported from here on purpose: the page displays the server's
 // figures and never works out a total, a status or a match itself (PUNT 7 Dec 2026; `eslint.config.mjs` enforces it).

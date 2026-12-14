@@ -216,7 +216,7 @@ export type { ExplainedItem } from './justification/residual.js';
 export { canSubmit } from './justification/submitGate.js';
 export type { CanSubmitInput, SubmitGateResult, SubmitStatus } from './justification/submitGate.js';
 
-export { advanceBalance, advanceHasBalanceLeft, advanceKind, coverChargeUsableOn, eligibleAdvances, isAdvanceClosed, isAdvanceExhausted, isAdvanceOpen } from './justification/advances.js';
+export { advanceBalance, advanceHasBalanceLeft, advanceKind, coverChargeUsableOn, eligibleAdvances, newYearEventDate, isAdvanceClosed, isAdvanceExhausted, isAdvanceOpen } from './justification/advances.js';
 export type { EligibleAdvance } from './justification/advances.js';
 
 export { autoStageBohRows, eligibleBohEntries, onHoldThisSession } from './justification/boh.js';

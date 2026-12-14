@@ -1574,6 +1574,14 @@ describe('advanceKind()', () => {
     assert.deepEqual(eligibleAdvances(advances, [], '2026-12-31').map((e) => e.advance.id), ['ev', 'cc']);
     assert.deepEqual(eligibleAdvances(advances, [], '2027-01-01').map((e) => e.advance.id), ['ev']);
   });
+
+  // 14 Dec 2026: from 1 Jan 2027 no New Year cover charge is offered — not even on a later 31 Dec for one taken in 2026.
+  it('never offers a 2026 New Year cover charge after 31 Dec 2026, not even on 31 Dec 2027', () => {
+    const cc = { outlet: 'PUNT' as const, id: 'cc', custName: 'Cover', phone: null, eventDate: '2026-12-31', notes: null, originalAmount: 1000, recordedDate: '2026-12-20', recordedBySessionId: 's0', status: 'open' as const, closedAt: null, closedBy: null, closedReason: null, isCoverCharge: true };
+    assert.deepEqual(eligibleAdvances([cc], [], '2026-12-31').map((e) => e.advance.id), ['cc']);
+    assert.deepEqual(eligibleAdvances([cc], [], '2027-12-31'), []);
+    assert.deepEqual(eligibleAdvances([{ ...cc, recordedDate: '2027-11-02' }], [], '2027-12-31').map((e) => e.advance.id), ['cc']);
+  });
 });
 
 describe('a tab is judged on what its justifications leave, not on its raw difference', () => {

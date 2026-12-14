@@ -32,6 +32,7 @@ import {
   SUBMISSION_MODULES,
   advanceBalance,
   coverChargeUsableOn,
+  newYearEventDate,
   appliedApplicationIdsOf,
   buildDigitoryItems,
   buildHdfcLinkItems,
@@ -462,9 +463,11 @@ export function recordAdvance(
   ctx: { sessionId: string; outlet: Advance['outlet']; businessDate: string | null; allItems: readonly ResolvableItem[] },
 ): JustificationState {
   if (!req.custName.trim()) throw new JustificationError('Customer name is required.');
-  if (!req.eventDate) throw new JustificationError('Event date is required.');
   const isCoverCharge = req.isCoverCharge === true;
-  if (ctx.businessDate) {
+  // A New Year cover charge is for the night of 31 Dec: its date is fixed here, whatever the page sends.
+  const eventDate = isCoverCharge ? newYearEventDate(ctx.businessDate) : req.eventDate;
+  if (!eventDate) throw new JustificationError('Event date is required.');
+  if (ctx.businessDate && !isCoverCharge) {
     const minDate = addDays(ctx.businessDate, 1);
     if (req.eventDate < minDate) {
       throw new JustificationError(`Event date must be on or after ${minDate}.`);
@@ -491,7 +494,7 @@ export function recordAdvance(
     outlet: ctx.outlet,
     custName: req.custName.trim(),
     phone: req.phone?.trim() || null,
-    eventDate: req.eventDate,
+    eventDate,
     notes: req.notes?.trim() || null,
     originalAmount: req.amount,
     recordedDate: new Date().toISOString().slice(0, 10),
@@ -631,8 +634,8 @@ export function applyAdvance(
     if (isAdvanceExhausted(advance, ctx.applications)) {
       throw new JustificationError(`${advance.custName}'s advance has no remaining balance.`);
     }
-    if (advance.isCoverCharge && !coverChargeUsableOn(ctx.businessDate)) {
-      throw new JustificationError(`${advance.custName}'s advance is a New Year cover charge: it can only be applied on the 31 Dec recon.`);
+    if (advance.isCoverCharge && !coverChargeUsableOn(ctx.businessDate, advance)) {
+      throw new JustificationError(`${advance.custName}'s advance is a New Year cover charge: it can only be applied on the 31 Dec recon of the year it was taken.`);
     }
     return advance;
   });

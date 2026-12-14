@@ -57,6 +57,15 @@ describe('Advance Received: event advance or cover charge', () => {
     assert.equal(record({ isCoverCharge: false }).isCoverCharge, false);
     assert.equal(record({}).isCoverCharge, false);
   });
+
+  // 14 Dec 2026: a New Year cover charge is for the night of 31 Dec — fixed, not typed in.
+  it("records a New Year cover charge for 31 Dec of the recon's year, whatever date the page sends — even one taken on 31 Dec itself", () => {
+    assert.equal(record({ isCoverCharge: true, eventDate: '2027-02-14' }).eventDate, '2026-12-31');
+    assert.equal(record({ isCoverCharge: true, eventDate: '' }).eventDate, '2026-12-31');
+    const onTheNight = recordAdvance(emptyJustificationState(), { ...base, isCoverCharge: true, eventDate: '' }, { ...ctx, businessDate: '2026-12-31' });
+    assert.equal(onTheNight.draftAdvances[0]!.eventDate, '2026-12-31');
+    assert.throws(() => recordAdvance(emptyJustificationState(), { ...base, eventDate: '2026-12-31' }, { ...ctx, businessDate: '2026-12-31' }), /on or after/); // an event advance still must be later
+  });
 });
 
 describe('Advance Applied: a cover charge only partly used', () => {
@@ -100,6 +109,7 @@ describe('Advance Applied: a cover charge only partly used', () => {
       applyAdvance(emptyJustificationState(), { source: 'pinelabs', targetKey: 'pos-1', advanceIds: ['cc'] }, { ...ctx([adv('cc', 1000, true)], 900), businessDate });
     assert.throws(() => on('2026-12-30'), /31 Dec/);
     assert.equal(on('2026-12-31').entries[0]!.remark, 'Advance Applied');
+    assert.throws(() => on('2027-12-31'), /year it was taken/); // a 2026 cover charge is dead from 1 Jan 2027
   });
 
   it('never treats an event advance as partly used', () => {

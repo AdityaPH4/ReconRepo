@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react';
-import { fmt } from '@toit/recon-core/display';
+import { fmt, fmtEventDate, newYearEventDate } from '@toit/recon-core/display';
 import { ApiError, recordAdvance } from '@/lib/api';
 import { ModalShell } from '../ModalShell';
 import type { ModalProps } from '../types';
@@ -28,13 +28,15 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
   const [saving, setSaving] = useState(false);
 
   const minDate = session.meta.businessDate ? addDays(session.meta.businessDate, 1) : undefined;
+  // A New Year cover charge is always for 31 Dec — fixed, and the server sets it the same way.
+  const coverDate = newYearEventDate(session.meta.businessDate);
 
   async function save() {
     if (!custName.trim()) {
       setError('Customer name is required.');
       return;
     }
-    if (!eventDate) {
+    if (kind !== 'cover' && !eventDate) {
       setError('Event date is required.');
       return;
     }
@@ -47,7 +49,7 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
         amount: request.amount,
         custName: custName.trim(),
         phone: phone.trim() || null,
-        eventDate,
+        eventDate: kind === 'cover' ? coverDate : eventDate,
         notes: notes.trim() || null,
         rrn: request.rrn ?? null,
         isCoverCharge: kind === 'cover',
@@ -120,16 +122,27 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
       />
       <label className="field-label">Contact Number</label>
       <input className="field-input mb-3" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <label className="field-label">
-        Event Date * <span className="hint">must be after the business date</span>
-      </label>
-      <input
-        type="date"
-        className="field-input mb-3"
-        min={minDate}
-        value={eventDate}
-        onChange={(e) => setEventDate(e.target.value)}
-      />
+      {kind === 'cover' ? (
+        <>
+          <label className="field-label">
+            Event Date <span className="hint">fixed for New Year cover charges</span>
+          </label>
+          <p className="mb-3 font-bold text-ink">{fmtEventDate(coverDate)}</p>
+        </>
+      ) : (
+        <>
+          <label className="field-label">
+            Event Date * <span className="hint">must be after the business date</span>
+          </label>
+          <input
+            type="date"
+            className="field-input mb-3"
+            min={minDate}
+            value={eventDate}
+            onChange={(e) => setEventDate(e.target.value)}
+          />
+        </>
+      )}
       <label className="field-label">Notes</label>
       <textarea className="field-input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
     </ModalShell>
