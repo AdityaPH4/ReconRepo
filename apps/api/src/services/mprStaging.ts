@@ -124,6 +124,17 @@ export function readyToReport(row: Pick<StagedRow, 'txnDate' | 'outlet'> & { ter
   return missingDays(row, ctx)?.length === 0;
 }
 
+/**
+ * HDFC's card report also lists the UPI payments taken on PUNT's HDFC machines, which its UPI payout report carries too: the
+ * same payment twice (same RRN and amount). Read together, the copies looked like a Duplicate RRN and neither could match
+ * (188 PUNT sales on 11–12 Dec, 14 Dec 2026). The UPI copy is the one kept: these are the identities of the card copies.
+ */
+export function cardCopiesOfUpi(rows: readonly StagedRow[]): Set<string> {
+  const key = (r: StagedRow) => `${r.rrn}|${Math.round(((r.row as MprRow).grossAmount || 0) * 100)}`;
+  const upi = new Set(rows.filter((r) => r.bank === 'hdfc_upi' && r.rrn).map(key));
+  return new Set(rows.filter((r) => r.bank === 'hdfc_card' && r.rrn && upi.has(key(r))).map((r) => r.identity));
+}
+
 /** A staged row with its outlet from today's terminal map, not the one it was staged with — mapping a terminal fixes its waiting rows too. */
 export function withCurrentOutlet(row: StagedRow): StagedRow {
   if (row.bank !== 'kotak' && row.bank !== 'hdfc_upi' && row.bank !== 'hdfc_card') return row;

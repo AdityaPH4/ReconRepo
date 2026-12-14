@@ -336,6 +336,22 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual((await getMprSessionStore().get(second.mprSessionId!))!.result.settled.map((r) => r.rrn), ['120000000012']);
   });
 
+  // 14 Dec 2026: HDFC's card report also lists the UPI payments taken on PUNT's HDFC machines, which its UPI payout report
+  // carries too. Read together, the two copies looked like a Duplicate RRN and neither matched: 188 PUNT sales on 11–12 Dec.
+  it('keeps one copy of a UPI payment that both HDFC files carry, and settles the sale (PUNT 11 Dec: 106 sales held as Duplicate RRN)', async () => {
+    const s3 = new FakeS3();
+    dropHdfc(s3, 47, [{ rrn: '671015180121', amount: 5189, txn: '11-DEC-2026 22:20:50' }], 'DPL922');
+    s3.put(`${PENDING}u48_hdfccard_43156170_2026-12-13.csv`, ['RRN,Txn Amt,Txn Date,Settlement Date', '671015180121,5189,11-12-26,12-12-26'].join('\n'));
+    const day = posDay('punt-11-dup', 'PUNT', '2026-12-11', ['671015180121'], 'HDFC');
+    (day.snapshot as unknown as { settlementLedger: Array<{ plAmount: number }> }).settlementLedger[0]!.plAmount = 5189;
+    await submitDay(day);
+    await submitDay(posDay('punt-10-dup', 'PUNT', '2026-12-10', [], 'HDFC'));
+    const res = await run(s3);
+    const result = (await getMprSessionStore().get(res.mprSessionId!))!.result;
+    assert.deepEqual([result.settled.map((r) => r.rrn), result.ambiguous.length], [['671015180121'], 0]);
+    assert.deepEqual(await getMprStagingStore().listAll(), []); // the UPI copy matched; the card copy is set aside
+  });
+
   it('settles a Static UPI order by amount and time against a row that was waiting', async () => {
     const s3 = new FakeS3();
     dropHdfc(s3, 13, [{ rrn: '130000000013', amount: 250, txn: '16-NOV-2026 20:20:00' }]);

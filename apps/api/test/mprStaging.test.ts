@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { runMatch, type MprRow, type ParsedMprFile, type TaggedLedgerRow } from '@toit/mpr-core';
 import { isIgnoredTerminal, outletOfTerminal } from '../src/services/mailFetchLedger.ts';
-import { missingDays, partitionStaged, readyToReport, rowIdentity, rowsToParsedFiles, toStagedRows, unexpectedIdentity, withCurrentOutlet, type PartitionContext } from '../src/services/mprStaging.ts';
+import { missingDays, partitionStaged, readyToReport, rowIdentity, rowsToParsedFiles, toStagedRows, unexpectedIdentity, withCurrentOutlet, cardCopiesOfUpi, type PartitionContext } from '../src/services/mprStaging.ts';
 import type { StagedRow } from '../src/storage/types.ts';
 
 const kotakRow = (rrn: string, o: Partial<MprRow> = {}): MprRow => ({
@@ -79,6 +79,16 @@ describe('toStagedRows()', () => {
 
   it("maps HDFC card merchant 73879 (\"Corporate Email MPR\") to BLRT — BLRT's card report, whose sales had no bank side", () => {
     assert.equal(outletOfTerminal('hdfc_card', '73879'), 'BLRT');
+  });
+});
+
+describe('cardCopiesOfUpi()', () => {
+  it("finds a card-report row that repeats an HDFC UPI payment (same RRN and amount) — not a real card payment, nor a different amount", () => {
+    const upi = staged(kotakRow('671015180121', { _source: 'HDFC_UPI', grossAmount: 5189 }), { bank: 'hdfc_upi', terminal: 'DPL922', outlet: 'PUNT' });
+    const copy = staged(kotakRow('671015180121', { _source: 'HDFC_CARD', grossAmount: 5189, _file: 'c.csv' }), { bank: 'hdfc_card', terminal: '43156170', outlet: 'PUNT' });
+    const card = staged(kotakRow('585559161126', { _source: 'HDFC_CARD', grossAmount: 420, _file: 'c.csv' }), { bank: 'hdfc_card', terminal: '43156170', outlet: 'PUNT' });
+    const otherAmount = staged(kotakRow('671015180121', { _source: 'HDFC_CARD', grossAmount: 99, _file: 'd.csv' }), { bank: 'hdfc_card', terminal: '43156170', outlet: 'PUNT' });
+    assert.deepEqual([...cardCopiesOfUpi([upi, copy, card, otherAmount])], [copy.identity]);
   });
 });
 
