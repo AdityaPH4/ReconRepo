@@ -36,7 +36,7 @@ export const TERMINAL_OUTLETS: Record<string, string> = {
   'kotak|0064746': 'BLRT', 'kotak|0215583': 'BLRT', 'kotak|0172757': 'BAGT', 'kotak|0176988': 'BAGT', 'kotak|0215585': 'PUNT',
   'hdfc_upi|DPL922': 'PUNT', 'hdfc_upi|HNB400': 'PUNT', 'hdfc_upi|HNB402': 'PUNT', 'hdfc_upi|HNB393': 'PUNT', 'hdfc_upi|HNB399': 'PUNT', // HNB399: "TOIT BREWPUB PUNE 2"
   'hdfc_upi|P15309': 'BLRT', 'hdfc_upi|JLM595': 'BAGT',
-  'hdfc_card|43156170': 'PUNT', 'hdfc_card|43156171': 'PUNT',
+  'hdfc_card|43156170': 'PUNT', 'hdfc_card|43156171': 'PUNT', 'hdfc_card|73879': 'BLRT', // 73879: HDFC "Corporate Email MPR" — BLRT's card terminal (user, 14 Dec)
 };
 
 export const outletOfTerminal = (bank: 'kotak' | 'hdfc_upi' | 'hdfc_card', terminal: string): string | null => TERMINAL_OUTLETS[`${bank}|${terminal}`] ?? null;

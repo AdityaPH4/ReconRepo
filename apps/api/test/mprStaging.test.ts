@@ -68,6 +68,10 @@ describe('toStagedRows()', () => {
   it('maps HDFC UPI HNB399 ("TOIT BREWPUB PUNE 2", a ₹1 test on 8 Dec) to PUNT', () => {
     assert.equal(outletOfTerminal('hdfc_upi', 'HNB399'), 'PUNT');
   });
+
+  it("maps HDFC card merchant 73879 (\"Corporate Email MPR\") to BLRT — BLRT's card report, whose sales had no bank side", () => {
+    assert.equal(outletOfTerminal('hdfc_card', '73879'), 'BLRT');
+  });
 });
 
 describe('withCurrentOutlet()', () => {
