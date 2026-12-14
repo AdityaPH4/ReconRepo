@@ -122,7 +122,10 @@ export function createMemoryMprCounterStore(): MprCounterStore {
       for (const r of rows) {
         const e = bankRows.get(r.identity);
         if (!e) bankRows.set(r.identity, { ...r });
-        else if (e.state === 'open') e.state = r.state;
+        else if (e.state === 'open') {
+          e.state = r.state;
+          e.businessDate = r.businessDate; // an open row follows its corrected business day; a resolved or settled one stays put
+        }
       }
     },
 

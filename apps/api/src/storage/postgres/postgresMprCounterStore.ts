@@ -194,8 +194,8 @@ export function createPostgresMprCounterStore(pool: Pool): MprCounterStore {
         await pool.query(
           `INSERT INTO recon.mpr_bank_open AS e (identity, bank, business_date, outlet, amount, settle_keys, state)
            SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(identity text, bank text, "businessDate" text, outlet text, amount numeric, "settleKeys" text[], state text)
-           ON CONFLICT (identity) DO UPDATE SET state = EXCLUDED.state, updated_at = now()
-             WHERE e.state = 'open' AND EXCLUDED.state <> 'open'`,
+           ON CONFLICT (identity) DO UPDATE SET state = EXCLUDED.state, business_date = EXCLUDED.business_date, updated_at = now()
+             WHERE e.state = 'open' AND (EXCLUDED.state <> 'open' OR EXCLUDED.business_date <> e.business_date)`,
           [JSON.stringify(all.slice(i, i + CHUNK))],
         );
       }

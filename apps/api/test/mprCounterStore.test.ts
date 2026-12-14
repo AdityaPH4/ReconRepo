@@ -171,6 +171,17 @@ function spec(name: string, make: () => Promise<MprCounterStore>) {
       assert.equal((await store.openBankByDay([D], null, []))[0]!.counts.kotak, 0); // resolved and open copies in one batch: resolved wins
     });
 
+    // 14 Dec 2026: bank payments are filed under the business day (before 05:00 IST is the day before), so the backfill has to be
+    // able to move a row already stored under its calendar date. Only an open row moves; one an admin resolved stays where it was.
+    it('refiles an open bank-side row under a corrected business day, and leaves a resolved one alone', async () => {
+      await fresh();
+      const late = '2026-10-12';
+      await store.upsertBankRows([bankRow({ businessDate: late }), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'], businessDate: late, state: 'resolved' })]);
+      await store.upsertBankRows([bankRow({ businessDate: D }), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'], businessDate: D })]);
+      const [day, next] = await store.openBankByDay([D, late], null, []);
+      assert.deepEqual([day!.counts.kotak, next!.counts.kotak], [1, 0]); // r1 moved to D; r2 is resolved, so counted nowhere
+    });
+
     it('tells the waiting room which reported rows are still open, resolved or settled (absent if never reported)', async () => {
       await fresh();
       await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'] }), bankRow({ identity: 'KOTAK|r3', settleKeys: ['r3'] })]);
