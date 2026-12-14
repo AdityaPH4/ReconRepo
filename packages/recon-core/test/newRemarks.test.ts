@@ -37,14 +37,14 @@ describe('Angel Tree Card', () => {
   });
 });
 
-describe('Unused Cover Charge', () => {
+describe('Unused New Year Cover Charge', () => {
   it('is an Excess-only remark that needs no RRN (it is what is left of an earlier payment, not a new one)', () => {
-    assert.ok((REMARKS_EXCESS as readonly string[]).includes('Unused Cover Charge'));
-    assert.ok(!(REMARKS_SHORTAGE as readonly string[]).includes('Unused Cover Charge'));
-    assert.ok((NO_RRN_REMARKS as readonly string[]).includes('Unused Cover Charge'));
+    assert.ok((REMARKS_EXCESS as readonly string[]).includes('Unused New Year Cover Charge'));
+    assert.ok(!(REMARKS_SHORTAGE as readonly string[]).includes('Unused New Year Cover Charge'));
+    assert.ok((NO_RRN_REMARKS as readonly string[]).includes('Unused New Year Cover Charge'));
   });
 
   it('is not routine, so the day is flagged for a second look', () => {
-    assert.ok(!(ROUTINE_REMARKS as readonly string[]).includes('Unused Cover Charge'));
+    assert.ok(!(ROUTINE_REMARKS as readonly string[]).includes('Unused New Year Cover Charge'));
   });
 });

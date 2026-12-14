@@ -523,7 +523,7 @@ export interface AdvanceApplyPreviewDTO {
   /** The shortage the selection is measured against (the row's, the group's or the tab's); `null` when there is none. */
   shortage: number | null;
   selectedTotal: number;
-  /** The part of a cover charge left over, added automatically as "Unused Cover Charge". */
+  /** The part of a New Year cover charge left over, added automatically as "Unused New Year Cover Charge". */
   unused: number;
   /** How the selection compares with the shortage, after any unused cover charge. `open` when there is no shortage to match. */
   match: 'exact' | 'short' | 'over' | 'open';

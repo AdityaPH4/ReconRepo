@@ -54,7 +54,8 @@ const REMARK_ICON: Record<string, string> = {
   Tips: '🪙',
   'Extra Payment Received': '➕',
   'Angel Tree Card': '🎄',
-  'Unused Cover Charge': '🎟️',
+  'Unused New Year Cover Charge': '🎟️',
+  'Unused Cover Charge': '🎟️', // its name before 14 Dec 2026
   'Short Collection': '⚠️',
   'Paid In': '⬇️',
   'Paid Out': '⬆️',

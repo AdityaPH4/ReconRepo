@@ -80,7 +80,7 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
             Event Advance
           </button>
           <button type="button" className="btn flex-1" onClick={() => setKind('cover')}>
-            Cover Charges Advance
+            New Year Cover Charge Advance
           </button>
         </div>
       </ModalShell>
@@ -89,7 +89,7 @@ export function AdvanceReceivedModal({ session, request, onClose, onSaved }: Mod
 
   return (
     <ModalShell
-      title={kind === 'cover' ? '💰 Advance Received — Cover Charges' : '💰 Advance Received — Event'}
+      title={kind === 'cover' ? '💰 Advance Received — New Year Cover Charge' : '💰 Advance Received — Event'}
       onClose={onClose}
       footer={
         <>

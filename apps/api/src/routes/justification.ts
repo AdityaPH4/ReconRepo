@@ -173,6 +173,7 @@ justificationRouter.post('/advances/apply', async (req, res, next) => {
       applications: [...committedApplications, ...session.justification.draftApplications],
       allItems: buildAllItems(session),
       tabShortage: tabShortage(session, body.source),
+      businessDate: session.meta.businessDate,
     });
     const updated = await persist({ ...session, justification });
     res.status(201).json(updated);
@@ -197,6 +198,7 @@ justificationRouter.post('/advances/apply-preview', async (req, res, next) => {
         applications: [...committedApplications, ...session.justification.draftApplications],
         allItems: buildAllItems(session),
         tabShortage: tabShortage(session, body.source),
+        businessDate: session.meta.businessDate,
       }),
     );
   } catch (err) {

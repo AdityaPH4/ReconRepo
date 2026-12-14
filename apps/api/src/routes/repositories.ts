@@ -81,7 +81,8 @@ advancesRouter.get('/eligible', async (req, res, next) => {
     const advances = [...committedAdvances, ...session.justification.draftAdvances];
     const applications = [...committedApplications, ...session.justification.draftApplications];
 
-    const eligible = eligibleAdvances(advances, applications);
+    // A New Year cover charge is only offered on the 31 Dec recon.
+    const eligible = eligibleAdvances(advances, applications, session.meta.businessDate);
     res.json(eligible satisfies EligibleAdvanceDTO[]);
   } catch (err) {
     next(err);

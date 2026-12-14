@@ -17,8 +17,9 @@ export const REMARKS_EXCESS = [
   'Extra Payment Received',
   'Bill on Hold Cleared',
   'Angel Tree Card',
-  // What's left of a cover charge after it was applied: applying uses the advance's whole balance, so the unused part shows up as an excess that day.
-  'Unused Cover Charge',
+  // What's left of a New Year cover charge after it was applied: applying uses the advance's whole balance, so the unused part shows up as an excess that day.
+  // (Called "Unused Cover Charge" before 14 Dec 2026; entries saved then keep that text.)
+  'Unused New Year Cover Charge',
   'Other',
 ] as const;
 
@@ -93,7 +94,7 @@ export const MODAL_REMARKS = [
  * its own; whatever *was* actually collected reconciles through normal
  * transaction matching, not this form.
  */
-export const NO_RRN_REMARKS = ['Bill on Hold Cleared', 'Advance Applied', 'Short Collection', 'Other', 'Unused Cover Charge'] as const;
+export const NO_RRN_REMARKS = ['Bill on Hold Cleared', 'Advance Applied', 'Short Collection', 'Other', 'Unused New Year Cover Charge'] as const;
 
 /** Sources a Bills-on-Hold clearance can be attributed to when opened from the BOH tab directly. */
 export const BOH_SOURCES = ['Cash', 'Static UPI', 'Pinelabs', 'MPR'] as const;

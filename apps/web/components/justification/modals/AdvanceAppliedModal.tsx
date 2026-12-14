@@ -101,7 +101,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
     >
       <p className="text-body mb-1">
         {onRow
-          ? 'Select one or more advances — their balances must add up to the shortage amount below. A cover charge may be more; its unused part is recorded automatically.'
+          ? 'Select one or more advances — their balances must add up to the shortage amount below. A New Year cover charge may be more; its unused part is recorded automatically.'
           : 'Select one or more advances — each one’s full remaining balance will be used.'}
       </p>
       {onRow && preview && preview.shortage !== null && (
@@ -129,7 +129,7 @@ export function AdvanceAppliedModal({ session, request, onClose, onSaved }: Moda
       )}
       {preview && preview.unused > 0 && preview.canApply && (
         <p className="text-tiny text-accent-ink font-semibold mb-3">
-          {fmt(preview.unused)} of the cover charge is not used — it will be added as &quot;Unused Cover Charge&quot; automatically.
+          {fmt(preview.unused)} of the New Year cover charge is not used — it will be added as &quot;Unused New Year Cover Charge&quot; automatically.
         </p>
       )}
       {error && (

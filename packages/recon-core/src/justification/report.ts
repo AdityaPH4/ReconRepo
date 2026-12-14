@@ -92,7 +92,7 @@ const bohRowWithAge = (b: BohRow) => {
   return `<tr><td>${esc(b.orderNo)}</td><td>${esc(b.custName)}</td><td>${esc(fmtDate(b.bohDate))}</td><td class=ra>${age === null ? '—' : age}</td><td class=ra>${fmt(b.amount)}</td></tr>`;
 };
 
-/** The "Event advance" / "Cover charge" tag after an advance's customer name. */
+/** The "Event advance" / "New Year cover charge" tag after an advance's customer name. */
 function advanceTag(a: { isCoverCharge?: boolean }): string {
   const { kind, label } = advanceKind(a);
   return ` <span style="color:${kind === 'cover' ? '#7c3aed' : '#2563eb'};font-size:11px">${esc(label)}</span>`;

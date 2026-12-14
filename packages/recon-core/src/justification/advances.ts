@@ -61,7 +61,7 @@ export interface EligibleAdvance {
  * event advance. No flag means it was recorded before the tick box existed, when every advance was an event booking.
  */
 export function advanceKind(a: { isCoverCharge?: boolean }): { kind: 'cover' | 'event'; label: string } {
-  return a.isCoverCharge ? { kind: 'cover', label: 'Cover charge' } : { kind: 'event', label: 'Event advance' };
+  return a.isCoverCharge ? { kind: 'cover', label: 'New Year cover charge' } : { kind: 'event', label: 'Event advance' };
 }
 
 /** A durable closure independent of balance — see `Advance.status`. */
@@ -69,12 +69,21 @@ export function isAdvanceClosed(advance: Advance): boolean {
   return advance.status === 'closed';
 }
 
-/** Every open, non-exhausted advance for an outlet — all universally selectable; see this module's own doc comment for why there is no longer a per-advance amount gate here. */
+/** A New Year cover charge is only used on the night itself: the 31 Dec recon (`yyyy-12-31`). */
+export function coverChargeUsableOn(businessDate: string | null | undefined): boolean {
+  return /^\d{4}-12-31$/.test(businessDate ?? '');
+}
+
+/**
+ * Every open, non-exhausted advance for an outlet that can be applied on `businessDate` — event advances any day, New Year
+ * cover charges only on 31 Dec. See this module's own doc comment for why there is no per-advance amount gate here.
+ */
 export function eligibleAdvances(
   advances: readonly Advance[],
   applications: readonly AdvanceApplication[],
+  businessDate: string | null,
 ): EligibleAdvance[] {
   return advances
-    .filter((a) => isAdvanceOpen(a, applications))
+    .filter((a) => isAdvanceOpen(a, applications) && (!a.isCoverCharge || coverChargeUsableOn(businessDate)))
     .map((a) => ({ advance: a, balance: advanceBalance(a, applications) }));
 }

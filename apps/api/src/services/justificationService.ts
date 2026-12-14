@@ -31,6 +31,7 @@ import {
   angelTreeCardsError,
   SUBMISSION_MODULES,
   advanceBalance,
+  coverChargeUsableOn,
   appliedApplicationIdsOf,
   buildDigitoryItems,
   buildHdfcLinkItems,
@@ -580,7 +581,7 @@ export function previewApplyAdvance(
   if (!error) {
     try {
       const after = applyAdvance(state, req, ctx);
-      unused = after.entries.slice(state.entries.length).find((e) => e.remark === 'Unused Cover Charge')?.amount ?? 0;
+      unused = after.entries.slice(state.entries.length).find((e) => e.remark === 'Unused New Year Cover Charge')?.amount ?? 0;
     } catch (err) {
       if (!(err instanceof JustificationError)) throw err;
       error = err.message;
@@ -606,6 +607,8 @@ export function applyAdvance(
     allItems: readonly ResolvableItem[];
     /** What's still short on the tab it was applied from (`tabShortage()`); used when it isn't applied to a row. */
     tabShortage: number | null;
+    /** The recon's business date: a New Year cover charge is only applied on 31 Dec. */
+    businessDate: string | null;
   } & AdvanceContext,
 ): JustificationState {
   const advanceIds = [...new Set(req.advanceIds)];
@@ -628,6 +631,9 @@ export function applyAdvance(
     if (isAdvanceExhausted(advance, ctx.applications)) {
       throw new JustificationError(`${advance.custName}'s advance has no remaining balance.`);
     }
+    if (advance.isCoverCharge && !coverChargeUsableOn(ctx.businessDate)) {
+      throw new JustificationError(`${advance.custName}'s advance is a New Year cover charge: it can only be applied on the 31 Dec recon.`);
+    }
     return advance;
   });
 
@@ -639,13 +645,13 @@ export function applyAdvance(
   const totalAmount = balances.reduce((s, b) => s + b, 0);
 
   // A cover charge can be redeemed for less than was paid (₹1,000 collected, ₹900 used): the extra over the
-  // shortage becomes "Unused Cover Charge" automatically. Only a cover charge may be left partly unused.
+  // shortage becomes "Unused New Year Cover Charge" automatically. Only a cover charge may be left partly unused.
   const coverBalance = balances.reduce((s, b, i) => s + (advances[i]!.isCoverCharge ? b : 0), 0);
   const shortage = shortageFor(state, req.targetKey ?? null, ctx.allItems, ctx.tabShortage);
   const surplus = shortage === null ? 0 : totalAmount - shortage;
   if (req.targetKey && surplus >= AMOUNT_EPSILON && surplus - coverBalance >= AMOUNT_EPSILON) {
     throw new JustificationError(
-      `The selected advances come to ₹${totalAmount.toFixed(2)}, ₹${surplus.toFixed(2)} more than the shortage. Only a cover charge can be left partly unused.`,
+      `The selected advances come to ₹${totalAmount.toFixed(2)}, ₹${surplus.toFixed(2)} more than the shortage. Only a New Year cover charge can be left partly unused.`,
     );
   }
   // On a row or square-off group the selection must cover the shortage (it used to be only the page that checked).
@@ -682,10 +688,10 @@ export function applyAdvance(
           newEntry({
             source: req.source,
             direction: 'excess',
-            remark: 'Unused Cover Charge',
+            remark: 'Unused New Year Cover Charge',
             amount: Math.round(unused * 100) / 100,
             targetKey: req.targetKey ?? null,
-            description: 'Added automatically: part of the cover charge not used',
+            description: 'Added automatically: part of the New Year cover charge not used',
             unusedCoverForEntryId: entry.id,
           }),
         ]

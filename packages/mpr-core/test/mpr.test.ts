@@ -807,13 +807,15 @@ describe('runMatch() — HDFC Static UPI', () => {
     assert.equal(result.upiResults[0]!._matchBy, 'Amount + Date');
   });
 
-  it('does not look for an Unused Cover Charge at the bank: it is left over from an advance, not new money', () => {
-    const result = runMatch(
-      emptyInput({
-        upiJustifications: [{ sign: 'excess', remark: 'Unused Cover Charge', rrn: '', description: '', amount: 100, source: 'HDFC/Kotak UPI', _businessDate: '2026-08-01' }],
-      }),
-    );
-    assert.equal(result.upiResults.length, 0);
+  it('does not look for an Unused New Year Cover Charge at the bank (nor one saved under its old name): it is left over from an advance, not new money', () => {
+    for (const remark of ['Unused New Year Cover Charge', 'Unused Cover Charge']) {
+      const result = runMatch(
+        emptyInput({
+          upiJustifications: [{ sign: 'excess', remark, rrn: '', description: '', amount: 100, source: 'HDFC/Kotak UPI', _businessDate: '2026-08-01' }],
+        }),
+      );
+      assert.equal(result.upiResults.length, 0);
+    }
   });
 
   it('resolves an unexpected MPR credit via an excess justification (Advance Received)', () => {
