@@ -7,11 +7,17 @@
  */
 
 import type { MprSessionDTO, MprSessionListItemDTO } from '@toit/contracts';
-import { amexSettledKeys } from '@toit/mpr-core';
+import { settledKeysOf } from '../services/mprBankOpen.js';
 import type { MprBucketRow, MprSessionQuery, MprSessionStore } from './types.js';
 
 export function createMemoryMprSessionStore(): MprSessionStore {
   const sessions = new Map<string, MprSessionDTO>();
+
+  async function matchedBankKeys(): Promise<Set<string>> {
+    const keys = new Set<string>();
+    for (const s of sessions.values()) for (const k of settledKeysOf(s.result)) keys.add(k);
+    return keys;
+  }
 
   function toListItem(s: MprSessionDTO): MprSessionListItemDTO {
     return {
@@ -59,7 +65,6 @@ export function createMemoryMprSessionStore(): MprSessionStore {
       const dateSet = new Set(dates);
       const rows: MprBucketRow[] = [];
       const bankRows: MprBucketRow[] = [];
-      const settledKeys = new Set<string>();
       for (const s of recent) {
         const runId = s.meta.id;
         const r = s.result;
@@ -71,15 +76,13 @@ export function createMemoryMprSessionStore(): MprSessionStore {
         if (!bankSide) continue;
         for (const row of r.ambiguous) bankRows.push({ runId, bucket: 'ambiguous', row });
         for (const row of r.unexpected) bankRows.push({ runId, bucket: 'unexpected', row });
-        for (const row of r.amexResults) {
-          if (row._match === 'unexpected') bankRows.push({ runId, bucket: 'amexResults', row });
-          if ((row._match === 'settled' || row._match === 'mismatch') && row.mprRow) for (const k of amexSettledKeys(row.date, row.cardLast4, row.mprRow.amount, row.mprRow.txnAt)) settledKeys.add(k);
-        }
-        for (const row of r.settled) if (row.mpr?.rrn) settledKeys.add(row.mpr.rrn);
-        for (const row of r.upiResults) if (row._match === 'settled' && row.mpr?.rrn) settledKeys.add(row.mpr.rrn);
+        for (const row of r.amexResults) if (row._match === 'unexpected') bankRows.push({ runId, bucket: 'amexResults', row });
       }
+      const settledKeys = bankSide ? await matchedBankKeys() : new Set<string>();
       return { runs: recent.map((s) => ({ id: s.meta.id, meta: s.meta })), rows, bankRows, settledKeys };
     },
+
+    matchedBankKeys,
 
     async countOpenRows(limit) {
       const recent = [...sessions.values()].sort((a, b) => b.meta.createdAt.localeCompare(a.meta.createdAt)).slice(0, limit);

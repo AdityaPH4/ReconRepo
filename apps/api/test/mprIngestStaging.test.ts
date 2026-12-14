@@ -229,6 +229,24 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(s3.keys('mpr-inbound/pending/'), []);
   });
 
+  it('does not bring back payments settled long ago when old files are re-read — plain, Static UPI by amount+time, card by approval code (repair re-read of Oct–Nov files)', async () => {
+    // An October run: older than the 30-day accumulator look-back. Its records keep the POS side's RRN for the UPI and card
+    // matches, so only the run's own bank-side keys can recognise these rows.
+    const result = { settled: [], amountMismatch: [], pending: [], ambiguous: [], unexpected: [], amexResults: [], upiResults: [] } as Record<string, unknown[]>;
+    result.settled = [{ rrn: '000000000245', mpr: { rrn: '585559161127' } }, { rrn: '430000000043', mpr: { rrn: '430000000043' } }];
+    result.upiResults = [{ _match: 'settled', pr: [{ rrn: '' }], mpr: { rrn: '440000000044' } }];
+    result.amountMismatch = [{ rrn: '450000000045', mpr: { rrn: '450000000045' } }];
+    await getMprSessionStore().create({ meta: { id: 'oct-run', createdAt: '2026-10-10T07:00:00.000Z', createdBy: 'system', businessDates: ['2026-10-09'], outlets: [] }, result } as never);
+
+    const s3 = new FakeS3();
+    dropKotak(s3, 43, [{ rrn: '430000000043', txnDate: '09-OCT-2026' }, { rrn: '450000000045', txnDate: '09-OCT-2026' }], '0064746', '2026_10_10');
+    dropHdfc(s3, 44, [{ rrn: '440000000044', amount: 500, txn: '09-OCT-2026 20:00:00' }]);
+    s3.put(`${PENDING}u45_hdfccard_43156171_2026-10-10.csv`, ['RRN,Txn Amt,Txn Date,Settlement Date', '585559161127,420,09-10-26,10-10-26'].join('\n'));
+    const res = await run(s3);
+    assert.deepEqual([res.staging.swept, res.staging.loaded, res.staging.emitted], [4, 0, 0]);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+  });
+
   it('moves a file that cannot be read to failed/, not processed/', async () => {
     const s3 = new FakeS3();
     s3.put(`${PENDING}u5_${kotakName('0064746', '2026_11_17')}`, 'this is not a spreadsheet');

@@ -204,11 +204,13 @@ export interface MprSessionStore {
    * Just what the day views need, filtered in the database: every run's meta
    * (newest first), the rows of the date-keyed buckets whose `_businessDate`
    * is one of `dates`, and — only when `bankSide` — the bank-only rows
-   * (ambiguous, unexpected, AMEX unexpected) plus every settled key, which
-   * carry no business date and are filtered by the caller. Fetching whole
-   * runs instead is hundreds of MB per request.
+   * (ambiguous, unexpected, AMEX unexpected) plus every settled key
+   * (`matchedBankKeys()`), which carry no business date and are filtered by
+   * the caller. Fetching whole runs instead is hundreds of MB per request.
    */
   listDayRows(dates: string[], bankSide: boolean): Promise<MprDayRows>;
+  /** `settledKeysOf()` over every stored run, however old: the bank-side key of every bank row any run matched to a sale. */
+  matchedBankKeys(): Promise<Set<string>>;
   /**
    * How many rows are still `open` across the newest `limit` runs — counted
    * in the database, so the admin home badge never has to download runs.

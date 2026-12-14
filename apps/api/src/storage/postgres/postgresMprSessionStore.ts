@@ -7,15 +7,30 @@ import type { MprSessionDTO, MprSessionListItemDTO } from '@toit/contracts';
 import type { Pool } from 'pg';
 import type { MprBucketRow, MprSessionQuery, MprSessionStore } from '../types.js';
 
-/** Same 200-most-recent-runs window the day views always pooled over. Only
- * `settledKeys` below still needs this unpruned — a row settled long ago must
- * still suppress a stale duplicate today, so that lookup deliberately stays
- * all-time. Everything else uses `runsForDates()`, which is what keeps a
- * day view's cost proportional to the dates actually asked for rather than
- * to how much MPR history has ever accumulated — the un-pruned version was
- * decoding 480k+ JSON elements across every stored run on every single
- * request, which is what timed out the admin day view on 2026-11-30. */
-const RECENT_RUNS = `(SELECT id, created_at, data FROM recon.mpr_sessions ORDER BY created_at DESC LIMIT 200) ms`;
+/** `settledKeysOf()` in SQL, over every stored run: a row settled long ago must still suppress a stale duplicate today, and a
+ * re-read old file must not bring it back, so this lookup is all-time (no "newest 200 runs" cap). It returns only keys.
+ * Everything else uses `runsForDates()`, which keeps a day view's cost proportional to the dates asked for — the un-pruned
+ * version decoded 480k+ JSON elements across every stored run per request and timed out the admin day view on 2026-11-30. */
+async function matchedBankKeys(pool: Pool): Promise<Set<string>> {
+  const runs = `recon.mpr_sessions ms`;
+  const { rows } = await pool.query<{ k: string }>(
+    `SELECT DISTINCT k FROM (
+       SELECT r->'mpr'->>'rrn' AS k FROM ${runs}, jsonb_array_elements(ms.data->'result'->'settled') r
+       UNION ALL
+       SELECT r->'mpr'->>'rrn' FROM ${runs}, jsonb_array_elements(ms.data->'result'->'amountMismatch') r
+       UNION ALL
+       SELECT r->'mpr'->>'rrn' FROM ${runs}, jsonb_array_elements(ms.data->'result'->'upiResults') r WHERE r->>'_match' IN ('settled','mismatch','partial')
+       UNION ALL
+       -- Same keys as amexSettledKeys(): date|card|amount, plus @timestamp and @* when the bank row carries its Transaction Timestamp.
+       SELECT concat_ws('|', r->>'date', r->>'cardLast4', r->'mprRow'->>'amount') || coalesce('@' || (r->'mprRow'->>'txnAt'), '')
+       FROM ${runs}, jsonb_array_elements(ms.data->'result'->'amexResults') r WHERE r->>'_match' IN ('settled','mismatch') AND r->'mprRow' IS NOT NULL
+       UNION ALL
+       SELECT concat_ws('|', r->>'date', r->>'cardLast4', r->'mprRow'->>'amount') || '@*'
+       FROM ${runs}, jsonb_array_elements(ms.data->'result'->'amexResults') r WHERE r->>'_match' IN ('settled','mismatch') AND r->'mprRow'->>'txnAt' IS NOT NULL
+     ) s WHERE k IS NOT NULL`,
+  );
+  return new Set(rows.map((r) => r.k));
+}
 
 /** Same window as `RECENT_RUNS`, but pruned to runs whose own `businessDates`
  * (the POS days that run actually processed) overlap the requested dates —
@@ -136,22 +151,10 @@ export function createPostgresMprSessionStore(pool: Pool): MprSessionStore {
          WHERE b.bucket <> 'amexResults' OR r->>'_match' = 'unexpected'`,
         [widened],
       );
-      const settled = await pool.query<{ k: string }>(
-        `SELECT DISTINCT k FROM (
-           SELECT r->'mpr'->>'rrn' AS k FROM ${RECENT_RUNS}, jsonb_array_elements(ms.data->'result'->'settled') r
-           UNION ALL
-           SELECT r->'mpr'->>'rrn' FROM ${RECENT_RUNS}, jsonb_array_elements(ms.data->'result'->'upiResults') r WHERE r->>'_match' = 'settled'
-           UNION ALL
-           -- Same keys as amexSettledKeys(): date|card|amount, plus @timestamp and @* when the bank row carries its Transaction Timestamp.
-           SELECT concat_ws('|', r->>'date', r->>'cardLast4', r->'mprRow'->>'amount') || coalesce('@' || (r->'mprRow'->>'txnAt'), '')
-           FROM ${RECENT_RUNS}, jsonb_array_elements(ms.data->'result'->'amexResults') r WHERE r->>'_match' IN ('settled','mismatch')
-           UNION ALL
-           SELECT concat_ws('|', r->>'date', r->>'cardLast4', r->'mprRow'->>'amount') || '@*'
-           FROM ${RECENT_RUNS}, jsonb_array_elements(ms.data->'result'->'amexResults') r WHERE r->>'_match' IN ('settled','mismatch') AND r->'mprRow'->>'txnAt' IS NOT NULL
-         ) s WHERE k IS NOT NULL`,
-      );
-      return { runs: runs.rows, rows: rows.rows, bankRows: bankRows.rows, settledKeys: new Set(settled.rows.map((r) => r.k)) };
+      return { runs: runs.rows, rows: rows.rows, bankRows: bankRows.rows, settledKeys: await matchedBankKeys(pool) };
     },
+
+    matchedBankKeys: () => matchedBankKeys(pool),
 
     async countOpenRows(limit) {
       const { rows } = await pool.query<{ n: number }>(

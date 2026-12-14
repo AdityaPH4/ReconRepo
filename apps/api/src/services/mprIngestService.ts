@@ -232,13 +232,19 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
 
   // Independent of the per-date accumulators below (which only cover business dates this run's own snapshots touch) — a resent bank
   // file's rows have no Layer-1 session of their own, so recognizing them as "already reconciled" needs a broader, session-agnostic
-  // lookback. See `loadRecentSettledKeys`'s own doc comment.
+  // lookback. See `loadRecentSettledKeys`'s own doc comment. Every stored run's matched bank keys too, however old: the accumulator
+  // keeps the sale's RRN, which for a Static UPI match by amount+time or a card match by approval code is not the bank row's, so a
+  // re-read October file would otherwise bring those payments back as Unexpected.
   // A payment a GM recorded clearing a Bill on Hold is accounted for by that POS submission, so it counts as reconciled too.
-  const recentSettledKeys = new Set([...(await loadRecentSettledKeys(s3, clock)), ...(await sessionStore.bohClearedRrns())]);
+  const settledKeys = new Set([
+    ...(await loadRecentSettledKeys(s3, clock)),
+    ...(await getMprSessionStore().matchedBankKeys()),
+    ...(await sessionStore.bohClearedRrns()),
+  ]);
   const alreadyReconciled = (r: StagedRowInput) => {
-    if (r.bank !== 'amex') return !!r.rrn && recentSettledKeys.has(r.rrn);
+    if (r.bank !== 'amex') return !!r.rrn && settledKeys.has(r.rrn);
     const a = r.row as AmexMprRow;
-    return isAmexBankRowSettled(recentSettledKeys, a.txnDate, a.cardLast4, a.amount, a.txnAt);
+    return isAmexBankRowSettled(settledKeys, a.txnDate, a.cardLast4, a.amount, a.txnAt);
   };
 
   // 1. Load: Kotak / HDFC / AMEX files go into staging and move on as soon as their rows are saved; other banks stay for the batch below.
@@ -346,7 +352,7 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   const accumulatorsByDate = new Map<string, ReconciledDay>(
     await Promise.all(outcome.businessDates.map(async (d) => [d, await loadReconciledDay(s3, d)] as const)),
   );
-  const reconciled = applyReconciledAccumulator(partition.result, accumulatorsByDate, mprSessionId, now, recentSettledKeys);
+  const reconciled = applyReconciledAccumulator(partition.result, accumulatorsByDate, mprSessionId, now, settledKeys);
 
   const mprSession: MprSessionDTO = {
     meta: {
@@ -367,7 +373,7 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   const ingestedIds = new Set(outcome.jsonFiles.filter((f) => f.sourceSessionId && !f.error).map((f) => f.sourceSessionId!));
   await applyRunToCounters(pendingSessions.filter((s) => ingestedIds.has(s.meta.id)), mprSession.result);
   // The bank rows nothing matched, for the 30-day strip's Unexpected counts.
-  await recordBankRows(mprSession.result, recentSettledKeys);
+  await recordBankRows(mprSession.result, settledKeys);
 
   // Only after the MprSessionDTO is durably persisted — a "No RRN" row can
   // never be matched by any future bank file either, so if it lines up with

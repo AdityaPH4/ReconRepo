@@ -15,18 +15,22 @@ import { amexIdentity, readableDate, rowIdentity, unexpectedIdentity } from './m
 const FAMILY: Record<AdapterKey, CounterBank> = { AMEX: 'amex', KOTAK: 'kotak', PINELABS: 'pinelabs', HDFC_UPI: 'hdfc_upi', HDFC_CARD: 'hdfc_dynamic', HDFC_LINK: 'hdfc_link' };
 
 type BankSide = Pick<MprMatchResultDTO, 'unexpected' | 'ambiguous' | 'amexResults'>;
-type SettledSide = Pick<MprMatchResultDTO, 'settled' | 'upiResults' | 'amexResults'>;
+type SettledSide = Pick<MprMatchResultDTO, 'settled' | 'amountMismatch' | 'upiResults' | 'amexResults'>;
 
 /** The day a bank row is counted under: its own calendar date, the same day the MPR day view files it under, so a strip cell and the day it opens agree. */
 export function bankBusinessDate(raw: string | null | undefined): string | null {
   return readableDate(normDate(raw));
 }
 
-/** The keys a result's settled bank rows are known by — the same set `listDayRows` builds as `settledKeys`. */
+/**
+ * The keys of every bank row a result matched to a sale (settled, amount mismatch, Static UPI settled / mismatch / partial,
+ * AMEX settled / mismatch) — always the bank side's own key, which for a Static UPI match by amount+time or an HDFC card match
+ * by approval code differs from the sale's RRN. The one definition behind `MprSessionStore.matchedBankKeys()`.
+ */
 export function settledKeysOf(r: SettledSide): Set<string> {
   const keys = new Set<string>();
-  for (const s of r.settled) if (s.mpr?.rrn) keys.add(s.mpr.rrn);
-  for (const u of r.upiResults) if (u._match === 'settled' && u.mpr?.rrn) keys.add(u.mpr.rrn);
+  for (const s of [...r.settled, ...r.amountMismatch]) if (s.mpr?.rrn) keys.add(s.mpr.rrn);
+  for (const u of r.upiResults) if ((u._match === 'settled' || u._match === 'mismatch' || u._match === 'partial') && u.mpr?.rrn) keys.add(u.mpr.rrn);
   for (const a of r.amexResults) {
     if ((a._match === 'settled' || a._match === 'mismatch') && a.mprRow) for (const k of amexSettledKeys(a.date, a.cardLast4, a.mprRow.amount, a.mprRow.txnAt)) keys.add(k);
   }
