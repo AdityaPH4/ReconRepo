@@ -102,11 +102,15 @@ export interface PartitionContext {
 /**
  * The POS days (`${outlet}|${yyyy-mm-dd}`) an unmatched row is still waiting on: its outlet's day (the row's own date) and
  * the day before — a 1 AM sale is dated the next day but belongs to the previous POS day — that are not yet submitted.
- * A terminal with no known outlet waits on every outlet. Null when the row's date can't be read: nothing it could wait on.
+ * A file that names no terminal (AMEX, Pinelabs, Payment Link) waits on every outlet. A terminal nobody has mapped waits on
+ * nothing: it is listed at once, so someone sees it and maps it, and it stays staged so it still matches if it turns out to be
+ * an outlet's (Kotak 0276480's 1,868 payments sat unseen behind every outlet's late days). Null when the row's date can't be
+ * read: nothing it could wait on.
  */
-export function missingDays(row: Pick<StagedRow, 'txnDate' | 'outlet'>, ctx: PartitionContext): string[] | null {
+export function missingDays(row: Pick<StagedRow, 'txnDate' | 'outlet'> & { terminal?: string }, ctx: PartitionContext): string[] | null {
   const day = readableDate(row.txnDate);
   if (!day) return null;
+  if (!row.outlet && row.terminal) return [];
   const out: string[] = [];
   for (const o of row.outlet ? [row.outlet] : ctx.outlets) {
     for (const d of [addDays(day, -1), day]) if (d >= ctx.startDate && !ctx.submitted.has(`${o}|${d}`)) out.push(`${o}|${d}`);
@@ -115,8 +119,15 @@ export function missingDays(row: Pick<StagedRow, 'txnDate' | 'outlet'>, ctx: Par
 }
 
 /** Whether an unmatched row may be called Unexpected: nothing it waits on is left, and its date is known. */
-export function readyToReport(row: Pick<StagedRow, 'txnDate' | 'outlet'>, ctx: PartitionContext): boolean {
+export function readyToReport(row: Pick<StagedRow, 'txnDate' | 'outlet'> & { terminal?: string }, ctx: PartitionContext): boolean {
   return missingDays(row, ctx)?.length === 0;
+}
+
+/** A staged row with its outlet from today's terminal map, not the one it was staged with — mapping a terminal fixes its waiting rows too. */
+export function withCurrentOutlet(row: StagedRow): StagedRow {
+  if (row.bank !== 'kotak' && row.bank !== 'hdfc_upi' && row.bank !== 'hdfc_card') return row;
+  const outlet = outletOfTerminal(row.bank, row.terminal);
+  return outlet === row.outlet ? row : { ...row, outlet };
 }
 
 export interface Partition {

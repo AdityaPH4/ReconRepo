@@ -68,7 +68,7 @@ import { tryIngestLock } from '../storage/ingestLock.js';
 import { autoClearBohFromNoRrn } from './bohMprAutoClear.js';
 import { applyRunToCounters, recordBankRows } from './mprCounterService.js';
 import { enrichMprMatchResult, runMprReconciliation, type MprInputFile, type MprSnapshotInput } from './mprService.js';
-import { missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toStagedRows, type PartitionContext } from './mprStaging.js';
+import { missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toStagedRows, withCurrentOutlet, type PartitionContext } from './mprStaging.js';
 import { loadReconciledDay, loadRecentSettledKeys, mergeReconciledItems, saveReconciledDay } from './reconciledStore.js';
 import { getMprCounterStore, getMprSessionStore, getMprStagingStore, getSessionStore } from '../storage/index.js';
 import { createRawS3Client } from '../storage/s3ObjectStore.js';
@@ -282,7 +282,7 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
   }
 
   // 2. Sweep: a staged row whose RRN is reconciled by now — what a crash after the accumulator save left behind — is not waiting for anything.
-  const allStaged = await staging.listAll();
+  const allStaged = (await staging.listAll()).map(withCurrentOutlet); // a terminal mapped since staging gives its rows the outlet now
   const leftovers = allStaged.filter(alreadyReconciled);
   if (leftovers.length) await deleteStaged(staging, leftovers);
   report.swept += leftovers.length;

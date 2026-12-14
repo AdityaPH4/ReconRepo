@@ -19,6 +19,7 @@ const { config } = await import('../src/config.ts');
 const { runMprIngest } = await import('../src/services/mprIngestService.ts');
 const { getMprSessionStore, getMprStagingStore, getSessionStore } = await import('../src/storage/index.ts');
 const { openBankCounts, recordResolvedRow } = await import('../src/services/mprCounterService.ts');
+const { rowIdentity } = await import('../src/services/mprStaging.ts');
 assert.equal(config.sessionStore.driver, 'memory', 'refusing to run against a real database');
 assert.equal(config.objectStore.driver, 'local', 'refusing to run against a real bucket');
 
@@ -489,6 +490,26 @@ describe('runMprIngest() with staging', () => {
     assert.deepEqual(await getMprStagingStore().listAll(), []);
     assert.equal((await getMprSessionStore().get(later.mprSessionId!))!.result.unexpected.length, 0);
   });
+  it('lists an unknown terminal\'s payment at once, and keeps it staged in case the terminal turns out to be an outlet\'s (Kotak 0276480, 4–5 Dec)', async () => {
+    const s3 = new FakeS3();
+    dropKotak(s3, 41, [{ rrn: '410000000041', txnDate: '04-DEC-2026' }], '0276480', '2026_12_05');
+    const res = await run(s3);
+    assert.deepEqual([res.staging.emitted, res.staging.unmappedTerminals], [1, ['kotak 0276480']]);
+    const unexpected = (await getMprSessionStore().get(res.mprSessionId!))!.result.unexpected;
+    assert.deepEqual(unexpected.map((u) => [u.rrn, u.outlet ?? null, u.txnDate]), [['410000000041', null, '2026-12-04']]);
+    assert.deepEqual((await getMprStagingStore().listAll()).map((r) => r.rrn), ['410000000041']);
+  });
+
+  it("waits a card row staged before its terminal was mapped on that outlet's day, not every outlet's (PUNT card 29–30 Nov)", async () => {
+    const row = { rrn: '420000000042', grossAmount: 700, txnDate: '2026-11-29', txnDateRaw: '29-11-26', settlementDate: '2026-11-30', _source: 'HDFC_CARD', _file: 'hdfccard_43156170_2026-11-30.csv' } as const;
+    await getMprStagingStore().insertRows([
+      { bank: 'hdfc_card', identity: rowIdentity(row), occurrence: 1, rrn: row.rrn, txnDate: row.txnDate, terminal: '43156170', outlet: null, fileName: row._file, row },
+    ]);
+    const res = await run(new FakeS3());
+    assert.deepEqual(res.staging.waiting, { 'hdfc_card PUNT': 1 });
+    assert.deepEqual(Object.keys(res.staging.awaitingSubmission).sort(), ['PUNT 2026-11-28', 'PUNT 2026-11-29']);
+  });
+
   it("holds an HDFC card line for PUNT's own day (terminal 43156171 is PUNT's) and settles the sale by approval code", async () => {
     const s3 = new FakeS3();
     s3.put(`${PENDING}u40_hdfccard_43156171_2026-11-17.csv`, ['RRN,Txn Amt,Txn Date,Settlement Date', '585559161126,420,16-11-26,17-11-26'].join('\n'));

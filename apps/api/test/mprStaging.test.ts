@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { runMatch, type MprRow, type ParsedMprFile, type TaggedLedgerRow } from '@toit/mpr-core';
 import { outletOfTerminal } from '../src/services/mailFetchLedger.ts';
-import { missingDays, partitionStaged, readyToReport, rowIdentity, rowsToParsedFiles, toStagedRows, unexpectedIdentity, type PartitionContext } from '../src/services/mprStaging.ts';
+import { missingDays, partitionStaged, readyToReport, rowIdentity, rowsToParsedFiles, toStagedRows, unexpectedIdentity, withCurrentOutlet, type PartitionContext } from '../src/services/mprStaging.ts';
 import type { StagedRow } from '../src/storage/types.ts';
 
 const kotakRow = (rrn: string, o: Partial<MprRow> = {}): MprRow => ({
@@ -64,6 +64,24 @@ describe('toStagedRows()', () => {
     assert.equal(outletOfTerminal('kotak', '0181370'), null);
     assert.equal(outletOfTerminal('kotak', '0215585'), 'PUNT');
   });
+
+  it('maps HDFC UPI HNB399 ("TOIT BREWPUB PUNE 2", a ₹1 test on 8 Dec) to PUNT', () => {
+    assert.equal(outletOfTerminal('hdfc_upi', 'HNB399'), 'PUNT');
+  });
+});
+
+describe('withCurrentOutlet()', () => {
+  it('gives a row staged before its terminal was mapped the outlet from today\'s map (PUNT card 29–30 Nov: 77 rows had none)', () => {
+    const card = staged(kotakRow('666666666666', { _source: 'HDFC_CARD' }), { bank: 'hdfc_card', terminal: '43156170', outlet: null });
+    assert.equal(withCurrentOutlet(card).outlet, 'PUNT');
+  });
+
+  it('leaves a file that names no terminal alone (AMEX, Pinelabs, Payment Link), and an unmapped terminal with none', () => {
+    const amex = staged(kotakRow('777777777777'), { bank: 'amex', terminal: '', outlet: null });
+    const unknown = staged(kotakRow('888888888888'), { terminal: '0276480', outlet: null });
+    assert.equal(withCurrentOutlet(amex).outlet, null);
+    assert.equal(withCurrentOutlet(unknown).outlet, null);
+  });
 });
 
 describe('readyToReport()', () => {
@@ -84,6 +102,14 @@ describe('readyToReport()', () => {
     const all = ['BAGT', 'BLRT', 'PUNT'].flatMap((o) => [`${o}|2026-11-15`, `${o}|2026-11-16`]);
     assert.equal(readyToReport(row({ outlet: null }), ctx(all)), true);
     assert.equal(readyToReport(row({ outlet: null }), ctx(all.filter((k) => k !== 'PUNT|2026-11-16'))), false);
+  });
+
+  it('lists an unknown terminal at once instead of holding it for every outlet (Kotak 0276480: 1,868 payments on 4–5 Dec)', () => {
+    const unknown = { txnDate: '2026-12-04', outlet: null, terminal: '0276480' };
+    assert.deepEqual(missingDays(unknown, ctx([])), []);
+    assert.equal(readyToReport(unknown, ctx([])), true);
+    assert.equal(readyToReport({ ...unknown, txnDate: null }, ctx([])), false); // still needs a date to be filed under
+    assert.equal(readyToReport({ txnDate: '2026-12-04', outlet: null, terminal: '' }, ctx([])), false); // a file that names no terminal still waits
   });
 
   it('never reports a row whose date could not be read', () => {
