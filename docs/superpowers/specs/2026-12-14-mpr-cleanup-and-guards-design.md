@@ -252,6 +252,34 @@ This is the largest step. It gets its own short design before building, because 
 **For the user, before Deploy 3:**
 - Moving bank payments to the business day reverses a deliberate earlier rule, pinned by the test "files a bank payment under its own calendar date, as the day view does, even one made before 05:00 IST".
 
+## Status (14 Dec, evening)
+
+**The user's answers:**
+- **Sealed day:** the GM asks, an admin approves, and it stays open, like a re-run approval.
+- **Closed tick:** a GM's tick is enough.
+- **Bank payments:** filed under the business day.
+- **Push:** Deploys 1–2 held for now.
+
+**Built and committed, not pushed:**
+- Deploy 1: af67b20, 873ede4, 0364532
+- Deploy 2: f4fd15d, b2f6f3e
+- Deploy 3: 0e180a0, d986ab2
+
+All tests, the type check, the page-figures lint and the website build pass. No DDL needed.
+
+**Corrections from building it:**
+- **AMEX did not stop after 1 Dec.** Exports dated 4 Dec (covering 30 Nov – 2 Dec) and 13 Dec (covering 9–11 Dec) arrived. What's missing is **3–8 Dec**, plus anything after 11 Dec.
+- **Kotak 0276480** is still active through 12 Dec: 1,898 payments, ₹10.4L.
+- **BAGT** is unsubmitted for every day from 5 to 13 Dec.
+- **Bank times:** Kotak, Pinelabs and HDFC card give no time, so only HDFC UPI and AMEX payments move under the business-day rule.
+
+**After the push (production writes, each needs the user's OK):**
+1. Re-run `scripts/backfillMprBankOpen.ts`, so existing open bank rows are refiled under their business day. Until then the strip keeps the old dates for old rows.
+2. Repair 1 (re-read old files).
+3. Repair 2 (redo PUNT 27 Nov).
+
+Deploy 4 still needs its own short design.
+
 ## Left to the builder
 
 - Exactly where each check lives, following the surrounding code.
