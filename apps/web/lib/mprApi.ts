@@ -8,6 +8,7 @@ import type {
   AddMprRowCommentRequest,
   CloseMprRowRequest,
   GmMprStatusDTO,
+  MprInputsDTO,
   MprRangeCountersDTO,
   MprOpenRowDTO,
   MprSessionViewDTO,
@@ -65,6 +66,12 @@ export async function getOpenMprCount(): Promise<number> {
 export async function getMprRangeCounters(outlet: string): Promise<MprRangeCountersDTO> {
   const res = await fetch(`${API_BASE}/api/mpr-sessions/range-counters?outlet=${encodeURIComponent(outlet)}`, { cache: 'no-store', headers: authHeaders() });
   return unwrap<MprRangeCountersDTO>(res);
+}
+
+/** What MPR is missing or holding back (quiet feeds, days with no bank data, unknown terminals, unsubmitted days) — admin-only. */
+export async function getMprInputs(): Promise<MprInputsDTO> {
+  const res = await fetch(`${API_BASE}/api/mpr-sessions/inputs`, { cache: 'no-store', headers: authHeaders() });
+  return unwrap<MprInputsDTO>(res);
 }
 
 /** A GM's own outlet-scoped MPR status — replaces the upload/run screen for them, since MPR is now fully automated. */

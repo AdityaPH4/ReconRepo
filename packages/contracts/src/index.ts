@@ -710,6 +710,22 @@ export interface GmMprDaySummaryDTO {
  * a reliable outlet or business date to group by (those stay admin-only,
  * handled cross-outlet via the existing open-items queue).
  */
+/** What MPR is missing or holding back, so a quiet feed or an unsubmitted day shows up before it piles up (admin MPR page). */
+export interface MprInputsDTO {
+  /** How many lines below are problems (late feeds, days with no bank data, unknown terminals, held days) — the header badge. */
+  problems: number;
+  /** Newest file per bank feed. `late`: a daily terminal missing a finished day, or AMEX / Pinelabs with no file for over 3 days. */
+  feeds: Array<{ bank: string; terminal: string; lastFile: string; missingDays: string[]; late: boolean }>;
+  /** Business days (2+ days old) where an outlet had sales for a bank but the bank cleared none of them: its data probably never came. */
+  noBankData: Array<{ outlet: string; bank: string; dates: string[] }>;
+  /** Terminals in bank files that no outlet is mapped to. Their payments are listed as Unexpected under "All outlets". */
+  unknownTerminals: Array<{ bank: string; terminal: string; payments: number; amount: number; from: string | null; to: string | null }>;
+  /** Unsubmitted POS days, each with the bank payments waiting for it (a payment can wait on two days, or on every outlet's). */
+  heldForPosDays: Array<{ outlet: string; date: string; payments: number; amount: number }>;
+  /** Staged bank payments whose date could not be read: they can't wait for a day or be listed. */
+  undated: number;
+}
+
 export interface GmMprStatusDTO {
   outlet: OutletCode;
   /** Last 15 calendar days (IST), most recent first — zero-filled for a day with no activity at all. */

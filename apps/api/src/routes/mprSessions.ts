@@ -23,7 +23,7 @@ import type {
   MprSessionDTO,
   MprSessionViewDTO,
 } from '@toit/contracts';
-import { todayIsoIST } from '@toit/recon-core';
+import { OUTLET_CODES, todayIsoIST } from '@toit/recon-core';
 import { Router, type Response } from 'express';
 import multer from 'multer';
 import { config } from '../config.js';
@@ -31,7 +31,10 @@ import { requireAdmin } from '../middleware/auth.js';
 import { BadMprRequestError, enrichMprMatchResult, runMprReconciliation } from '../services/mprService.js';
 import { openBankCounts, recordResolvedRow } from '../services/mprCounterService.js';
 import { buildDaySession, consolidateBanks, dayCheck, mprSessionView, rangeStrip } from '../services/mprDayView.js';
-import { getMprCounterStore, getMprSessionStore, getSessionStore } from '../storage/index.js';
+import { getMprCounterStore, getMprSessionStore, getMprStagingStore, getObjectStore, getSessionStore } from '../storage/index.js';
+import { mprInputs } from '../services/mprInputs.js';
+import { withCurrentOutlet } from '../services/mprStaging.js';
+import type { Ledger } from '../services/mailFetchLedger.js';
 import type { MprDayRows } from '../storage/types.js';
 
 const OPEN_BUCKETS: readonly MprOpenBucket[] = [
@@ -166,6 +169,36 @@ mprSessionsRouter.get('/range-counters', requireAdmin, async (req, res, next) =>
       bohClearedPerDay(dates, outlet),
     ]);
     res.json(rangeStrip(byBank.map((d) => withBohCleared(d, bohPerDay.get(d.date) ?? 0)), unexpected));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Registered before GET /:id. What MPR is missing or holding back: quiet bank feeds, days whose bank data never came, unmapped
+// terminals, and the unsubmitted POS days bank payments wait on (see `mprInputs`).
+mprSessionsRouter.get('/inputs', requireAdmin, async (_req, res, next) => {
+  try {
+    const dates = last15DatesIST();
+    const startDate = config.mprMailbox.startDate;
+    const [ledger, staged, submitted, counters] = await Promise.all([
+      getObjectStore()
+        .get(config.mprMailbox.s3LedgerKey)
+        .then((b) => JSON.parse(b.toString('utf8')) as Ledger)
+        .catch((err) => {
+          console.error('[mpr-inputs] fetch ledger unavailable:', err);
+          return null;
+        }),
+      getMprStagingStore().listAll(),
+      getSessionStore().submittedDays(startDate),
+      Promise.all(
+        OUTLET_CODES.map(async (outlet) => ({
+          outlet,
+          days: await getMprCounterStore().rangeByBank(dates, outlet).catch(() => []),
+        })),
+      ),
+    ]);
+    const ctx = { submitted, outlets: OUTLET_CODES, startDate };
+    res.json(mprInputs({ ledger, today: dates[0]!, staged: staged.map(withCurrentOutlet), ctx, counters }));
   } catch (err) {
     next(err);
   }
