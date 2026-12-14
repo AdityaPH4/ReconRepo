@@ -40,9 +40,17 @@ export function createMemoryBohStore(): BohStore {
     async reopen(id) {
       const entry = entries.get(id);
       if (!entry) throw new Error(`BOH entry not found: ${id}`);
-      const reopened: BohEntry = { ...entry, status: 'open', clearedAt: null, clearedBySessionId: null };
+      const reopened: BohEntry = { ...entry, status: 'open', clearedAt: null, clearedBySessionId: null, clearedBy: null, clearedReason: null };
       entries.set(id, reopened);
       return reopened;
+    },
+
+    async resolve(id, clearedAt, clearedBy, clearedReason) {
+      const entry = entries.get(id);
+      if (!entry) throw new Error(`BOH entry not found: ${id}`);
+      const resolved: BohEntry = { ...entry, status: 'cleared', clearedAt, clearedBySessionId: null, clearedBy, clearedReason };
+      entries.set(id, resolved);
+      return resolved;
     },
   };
 }

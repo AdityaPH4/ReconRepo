@@ -189,6 +189,9 @@ export interface BohEntry {
   status: 'open' | 'cleared';
   clearedAt: string | null;
   clearedBySessionId: string | null;
+  /** Set when the bill was resolved from the Bills on Hold page, outside any recon (then `clearedBySessionId` is null): who did it, and why. */
+  clearedBy?: string | null;
+  clearedReason?: string | null;
 }
 
 export type BohSource = (typeof BOH_SOURCES)[number] | (string & {});

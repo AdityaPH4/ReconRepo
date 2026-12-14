@@ -561,6 +561,11 @@ export interface CloseAdvanceRequest {
   closedReason: string;
 }
 
+/** `POST /api/boh/:id/resolve` — clears a bill on hold from the Bills on Hold page, outside any recon. */
+export interface ResolveBohRequest {
+  reason: string;
+}
+
 /** Backs the "TDS Deducted" modal — Bank tab, and Pinelabs/HDFC-UPI row-level shortage remarks. Resolves the session's shortage immediately; the repository entry stays open until Accounts verifies it in Form 26AS, months later. */
 export interface RecordTdsRequest {
   source: JustificationSourceDTO;

@@ -247,6 +247,11 @@ export function reopenBoh(id: string): Promise<BohEntryDTO> {
   return postJson(`${API_BASE}/api/boh/${id}/reopen`, {});
 }
 
+/** Clears a bill on hold outside any recon, with a reason — a GM for their own outlet, or an admin. */
+export function resolveBoh(id: string, reason: string): Promise<BohEntryDTO> {
+  return postJson(`${API_BASE}/api/boh/${id}/resolve`, { reason });
+}
+
 export function submitSession(sessionId: string): Promise<SessionDTO> {
   return postJson(`${API_BASE}/api/sessions/${sessionId}/submit`, undefined);
 }

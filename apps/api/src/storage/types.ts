@@ -148,6 +148,8 @@ export interface BohStore {
   clear(id: string, clearedAt: string, clearedBySessionId: string): Promise<BohEntry>;
   /** Undoes a mistaken clearance — back to `open`, clearing `clearedAt`/`clearedBySessionId`. Mirrors `AdvanceStore.reopen()`; the reopen-window eligibility is enforced by the route, not here. */
   reopen(id: string): Promise<BohEntry>;
+  /** Clears a bill from the Bills on Hold page, outside any recon: no session, but who and why. */
+  resolve(id: string, clearedAt: string, clearedBy: string, clearedReason: string): Promise<BohEntry>;
 }
 
 // ── Unreconciled TDS repository — outlet-scoped, admin closes cross-outlet ──

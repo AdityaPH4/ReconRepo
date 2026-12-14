@@ -13,6 +13,7 @@ import type {
   AdvanceWithBalanceDTO,
   BohListEntryDTO,
   CloseAdvanceRequest,
+  ResolveBohRequest,
   EligibleAdvanceDTO,
   EligibleBohEntryDTO,
 } from '@toit/contracts';
@@ -29,6 +30,7 @@ import {
 import { Router } from 'express';
 import { outletScope, requireAdmin } from '../middleware/auth.js';
 import { getAdvanceStore, getBohStore, getSessionStore } from '../storage/index.js';
+import { resolveBohOutsideRecon } from '../services/bohResolve.js';
 
 /** How long after a GM's own closure/clearance an admin can still undo it — shared by both the advance and BOH reopen routes below. */
 const REOPEN_WINDOW_DAYS = 7;
@@ -263,6 +265,17 @@ bohRouter.get('/', async (req, res, next) => {
         : await getBohStore().list(outlet);
     const rows = entries.map((e) => ({ ...e, canReopen: e.status === 'cleared' && withinReopenWindow(e.clearedAt) }));
     res.json(rows satisfies BohListEntryDTO[]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/boh/:id/resolve — a GM (own outlet) or an admin clears a bill on hold outside any recon, with a reason;
+// the Bills on Hold counterpart of POST /api/advances/:id/close. See `resolveBohOutsideRecon`.
+bohRouter.post('/:id/resolve', async (req, res, next) => {
+  try {
+    const body = req.body as ResolveBohRequest | undefined;
+    res.json(await resolveBohOutsideRecon(req.params.id!, outletScope(req), req.user.email, body?.reason));
   } catch (err) {
     next(err);
   }

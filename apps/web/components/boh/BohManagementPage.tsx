@@ -5,9 +5,9 @@
  *
  * Mirrors `AdvancesManagementPage.tsx`: GMs see only their own outlet
  * (implicit from their token); admins get every outlet at once, with a
- * selector to narrow to one. Unlike Advance Closure, there is no "close"
- * action here — a bill is only ever cleared from within a recon session's
- * Bills on Hold tab. This page's own addition is Reopen (admin-only,
+ * selector to narrow to one. Like Advance Closure, a bill can be Resolved
+ * here outside any recon, with a reason (14 Dec 2026) — normally it is cleared
+ * from a recon session's Bills on Hold tab against a payment. Reopen (admin-only,
  * undoing a mistaken clearance within `REOPEN_WINDOW_DAYS`) — there is no
  * "reopen against multiple payments" concept to carry over from the
  * multi-advance-apply feature; a bill is cleared, or reopened, as one
@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import type { BohListEntryDTO } from '@toit/contracts';
 import { OUTLET_CODES, OUTLET_NAMES, type OutletCode, fmt, fmtDate } from '@toit/recon-core/display';
 import { useCurrentUser } from '@/components/auth/AuthProvider';
-import { ApiError, listBoh, reopenBoh } from '@/lib/api';
+import { ApiError, listBoh, reopenBoh, resolveBoh } from '@/lib/api';
 
 export function BohManagementPage() {
   const user = useCurrentUser();
@@ -39,6 +39,27 @@ export function BohManagementPage() {
       setRows(await listBoh(outletFilter || undefined));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load bills on hold.');
+    }
+  }
+
+  async function resolve(row: BohListEntryDTO) {
+    const reason = window.prompt(
+      `Resolve the ${fmt(row.amount)} bill on hold for "${row.custName}" (Order ${row.orderNo}) outside a recon?\n\nReason (required):`,
+    );
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setError('A reason is required to resolve a bill on hold.');
+      return;
+    }
+    setBusyId(row.id);
+    setError(null);
+    try {
+      await resolveBoh(row.id, reason.trim());
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to resolve bill.');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -121,18 +142,19 @@ export function BohManagementPage() {
                 <th>Notes</th>
                 <th className="num">Amount</th>
                 <th>On hold since</th>
+                <th />
               </tr>
             </thead>
             <tbody>
               {!rows ? (
                 <tr>
-                  <td colSpan={isAdmin ? 6 : 5} className="text-center text-ink-3">
+                  <td colSpan={isAdmin ? 7 : 6} className="text-center text-ink-3">
                     Loading…
                   </td>
                 </tr>
               ) : open.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 6 : 5} className="text-center text-ink-3">
+                  <td colSpan={isAdmin ? 7 : 6} className="text-center text-ink-3">
                     No open bills on hold.
                   </td>
                 </tr>
@@ -148,6 +170,11 @@ export function BohManagementPage() {
                     <td className="text-tiny text-ink-3">{r.notes || '—'}</td>
                     <td className="num font-semibold">{fmt(r.amount)}</td>
                     <td className="mono">{fmtDate(r.bohDate)}</td>
+                    <td>
+                      <button type="button" className="btn btn-sm" disabled={busyId === r.id} onClick={() => resolve(r)}>
+                        Resolve
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -179,7 +206,14 @@ export function BohManagementPage() {
                       <td className="mono">{r.orderNo}</td>
                       <td>{r.custName}</td>
                       <td className="num">{fmt(r.amount)}</td>
-                      <td className="text-tiny text-ink-3">{r.clearedAt ? new Date(r.clearedAt).toLocaleString('en-IN') : '—'}</td>
+                      <td className="text-tiny text-ink-3">
+                        {r.clearedAt ? new Date(r.clearedAt).toLocaleString('en-IN') : '—'}
+                        {r.clearedReason && (
+                          <div>
+                            Resolved outside recon{r.clearedBy ? ` by ${r.clearedBy}` : ''}: {r.clearedReason}
+                          </div>
+                        )}
+                      </td>
                       {isAdmin && (
                         <td>
                           {r.canReopen && (
