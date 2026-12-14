@@ -233,6 +233,19 @@ describe('parseMprFile() — HDFC Card', () => {
     const row = parsed.rows[0] as { rrn: string; grossAmount: number; txnDate: string | null; settlementDate: string | null };
     assert.deepEqual([row.rrn, row.grossAmount, row.txnDate, row.settlementDate], ['359567545133', 105, '2026-11-18', '2026-11-19']);
   });
+
+  it('keeps a day-1-to-12 date (PUNT card 4 Nov: `04-11-26` came back as 11 Apr, so 204 staged payments had no date)', () => {
+    const csv = ['RRN,Txn Amt,Txn Date,Settlement Date', '667405906412,1106,04-11-26,05-11-26', '318289198340,702,03-11-26,04-11-26'].join('\n');
+    const parsed = parseMprFile('hdfccard_43156170_2026-11-06.csv', Buffer.from(csv, 'utf8'), detectAdapter('hdfccard_43156170_2026-11-06.csv'));
+    const rows = parsed.rows as { rrn: string; grossAmount: number; txnDateRaw: string; txnDate: string | null; settlementDate: string | null }[];
+    assert.deepEqual(
+      rows.map((r) => [r.rrn, r.grossAmount, r.txnDateRaw, r.txnDate, r.settlementDate]),
+      [
+        ['667405906412', 1106, '04-11-26', '2026-11-04', '2026-11-05'],
+        ['318289198340', 702, '03-11-26', '2026-11-03', '2026-11-04'],
+      ],
+    );
+  });
 });
 
 describe('parseMprFile() — HDFC Link', () => {

@@ -200,7 +200,8 @@ export function parseMprFile(filename: string, buffer: Buffer, detected: Adapter
 
   try {
     if (adapterKey && ADAPTERS[adapterKey]) {
-      allRows = readSheet(buffer, ADAPTERS[adapterKey].sheet, adapterKey === 'HDFC_LINK').rows;
+      // HDFC card: our own PDF→CSV writes `04-11-26`, which the spreadsheet reader would turn into 11 Apr unless kept as text.
+      allRows = readSheet(buffer, ADAPTERS[adapterKey].sheet, adapterKey === 'HDFC_LINK' || adapterKey === 'HDFC_CARD').rows;
     } else {
       // Unknown adapter: scan every sheet, try every adapter's fingerprint.
       const { sheetNames } = readSheet(buffer);
