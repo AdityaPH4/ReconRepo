@@ -11,11 +11,19 @@ const candidate = (rrn: string, txn: string) => ({ rrn, grossAmount: 300, txnDat
 const amexRow = { txnDate: '2026-11-17', txnAt: '2026-11-17 01:30:00', cardLast4: '3003', amount: 999, settlementDate: null, _file: 'a.csv' };
 
 describe('bankBusinessDate()', () => {
-  it('counts a bank row under its own calendar date, as the day view does, in every bank\'s format', () => {
-    assert.equal(bankBusinessDate('16-NOV-2026 04:59:59'), '2026-11-16');
-    assert.equal(bankBusinessDate('16/11/2026 02:25:44 AM'), '2026-11-16');
-    assert.equal(bankBusinessDate('2026-11-01 03:00:00'), '2026-11-01');
+  it('counts a bank payment before 05:00 IST under the previous business day, like POS (HDFC UPI 12 Dec 00:21 is 11 Dec\'s), in every bank\'s format', () => {
+    assert.equal(bankBusinessDate('12-DEC-2026 00:21:57'), '2026-12-11');
+    assert.equal(bankBusinessDate('16-NOV-2026 04:59:59'), '2026-11-15');
+    assert.equal(bankBusinessDate('16-NOV-2026 05:00:00'), '2026-11-16');
+    assert.equal(bankBusinessDate('16/11/2026 02:25:44 AM'), '2026-11-15');
+    assert.equal(bankBusinessDate('16/11/2026 12:10:00 AM'), '2026-11-15');
+    assert.equal(bankBusinessDate('16/11/2026 02:25:44 PM'), '2026-11-16');
+    assert.equal(bankBusinessDate('2026-11-01 03:00:00'), '2026-10-31'); // AMEX's Transaction Timestamp (IST)
+  });
+
+  it('keeps the calendar date when the bank gives no time (Kotak, Pinelabs, HDFC card)', () => {
     assert.equal(bankBusinessDate('16-NOV-2026'), '2026-11-16');
+    assert.equal(bankBusinessDate('16-11-26'), '2026-11-16');
     assert.equal(bankBusinessDate('11/16/2026'), null); // read as d/m/y it is month 16
     assert.equal(bankBusinessDate(null), null);
   });
@@ -42,10 +50,10 @@ describe('bankRowsFromRuns()', () => {
     assert.deepEqual(by('100000000002'), [['kotak', '2026-11-16', 'BLRT', 'settled']]);
     assert.deepEqual(by('100000000003'), [['kotak', '2026-11-16', 'BLRT', 'settled']]);
     assert.deepEqual(by('100000000004'), [['kotak', '2026-11-16', 'BLRT', 'open']]);
-    // Two identical candidates are one bank row; the 02:00 one on the 17th is filed under the 17th, as in the day view.
-    assert.deepEqual(by('200000000001'), [['hdfc_upi', '2026-11-16', null, 'open'], ['hdfc_upi', '2026-11-17', null, 'open']]);
+    // Two identical candidates are one bank row; the 02:00 one on the 17th belongs to the 16th's business day, as in the day view.
+    assert.deepEqual(by('200000000001'), [['hdfc_upi', '2026-11-16', null, 'open'], ['hdfc_upi', '2026-11-16', null, 'open']]);
     assert.equal(new Set(rows.filter((r) => r.identity.includes('200000000001')).map((r) => r.identity)).size, 2);
-    assert.deepEqual(by('|3003|'), [['amex', '2026-11-17', null, 'open']]); // 01:30 on the 17th stays on the 17th, as in the day view
+    assert.deepEqual(by('|3003|'), [['amex', '2026-11-16', null, 'open']]); // 01:30 on the 17th is the 16th's business day, as in the day view
   });
 
   it('settles an AMEX payout once any run matched it to a POS sale', () => {

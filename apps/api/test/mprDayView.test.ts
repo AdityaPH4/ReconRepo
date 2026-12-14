@@ -94,6 +94,24 @@ describe('buildDaySession() — Bill on Hold cleared against an HDFC UPI stateme
   });
 });
 
+describe('buildDaySession() — bank payments nothing matched', () => {
+  const unexpected = (rrn: string, mprTxnDate: string, outlet?: string) => ({ rrn, mprAmount: 500, mprDate: '2026-12-13', mprTxnDate, _source: 'HDFC_UPI', _file: 'h.xlsx', ...(outlet ? { outlet } : {}) });
+  const data = (rows: unknown[]) =>
+    ({ runs: [{ id: 'r', meta: meta('r') }], rows: [], bankRows: rows.map((row) => ({ runId: 'r', bucket: 'unexpected', row })), settledKeys: new Set<string>() }) as unknown as MprDayRows;
+
+  it("shows an after-midnight payment on the previous business day's page, as POS does (HDFC UPI 12 Dec 00:21 belongs to 11 Dec)", () => {
+    const d = data([unexpected('300000000001', '12-DEC-2026 00:21:57', 'PUNT')]);
+    assert.equal(buildDaySession('2026-12-11', d, null).result.unexpected.length, 1);
+    assert.equal(buildDaySession('2026-12-12', d, null).result.unexpected.length, 0);
+  });
+
+  it("shows a GM their own outlet's Unexpected payments — not another outlet's, nor one no outlet is known for (GMs saw 'reconciled' while the all-outlets view listed thousands)", () => {
+    const d = data([unexpected('300000000002', '12-DEC-2026 20:00:00', 'PUNT'), unexpected('300000000003', '12-DEC-2026 20:00:00', 'BLRT'), unexpected('300000000004', '12-DEC-2026 20:00:00')]);
+    assert.deepEqual(buildDaySession('2026-12-12', d, 'PUNT').result.unexpected.map((u) => u.rrn), ['300000000002']);
+    assert.equal(buildDaySession('2026-12-12', d, null).result.unexpected.length, 3);
+  });
+});
+
 // The page used to add these up itself; now the server sends them already worked out (9 Dec one-calculation audit).
 describe('mprSessionView() — what the MPR screens get', () => {
   it('labels each pending row with its bank tab and its POS date as YYYY-MM-DD, and each Static UPI row with its POS amount', () => {

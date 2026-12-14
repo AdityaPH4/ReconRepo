@@ -23,6 +23,7 @@ import {
   type TileBank,
 } from '@toit/mpr-core';
 import type { BohClearedUpi, MprDayRows } from '../storage/types.js';
+import { bankBusinessDate } from './mprBankOpen.js';
 
 type Candidate<T> = { row: T; tag: string; rank: number; run: number };
 
@@ -83,9 +84,10 @@ const amexBase = (r: MprSessionDTO['result']['amexResults'][number]) => [r.outle
  * One business date's rows across every stored run — optionally scoped to
  * one outlet, or (`outlet` null) every outlet for the admin dashboard —
  * counted once per real row (see `onePerRow`). Rows only ever appear under
- * their own business date. `ambiguous`/`unexpected` are bank-side rows with
- * no outlet, so they're included (by bank transaction date) only in the
- * all-outlets view, and dropped once their RRN has settled in any run.
+ * their own business date. `ambiguous`/`unexpected` are bank-side rows, filed
+ * under the bank payment's business day and dropped once their RRN has
+ * settled in any run; an outlet's view gets only the Unexpected rows known
+ * to be that outlet's.
  * Shaped as an ordinary `MprSessionDTO` so `MprWorkspace` renders it as-is.
  */
 export function buildDaySession(date: string, data: MprDayRows, outlet: string | null, bohUpi: readonly BohClearedUpi[] = []): MprSessionDTO {
@@ -123,19 +125,20 @@ export function buildDaySession(date: string, data: MprDayRows, outlet: string |
       if (r._businessDate === date && inScope(upiOutlet(r, outletBySourceSession))) upi.push({ row: r, tag: '', rank: UPI_RANK[r._match] ?? 0, run });
     }
   }
-  // shortcut: bank-only rows are attributed by bank transaction date, which can differ from the business date for a sale just after midnight; upgrade if bank rows ever carry the outlet's business date.
-  for (const { runId, bucket, row } of outlet ? [] : data.bankRows) {
+  // Bank-only rows, filed under their business day (`bankBusinessDate`: before 05:00 IST is the day before, as for POS). An
+  // outlet's own view gets the Unexpected rows known to be that outlet's; Ambiguous and AMEX rows name no outlet.
+  for (const { runId, bucket, row } of data.bankRows) {
     const run = runIndex.get(runId) ?? Number.MAX_SAFE_INTEGER;
     const stamped = { ...row, _storageSessionId: runId };
     if (bucket === 'ambiguous') {
       const r = stamped as Result['ambiguous'][number];
-      if (r.candidates.some((c) => normDate(c.txnDateRaw || c.txnDate) === date)) ambiguous.push({ row: r, tag: '', rank: 0, run });
+      if (!outlet && r.candidates.some((c) => bankBusinessDate(c.txnDateRaw || c.txnDate) === date)) ambiguous.push({ row: r, tag: '', rank: 0, run });
     } else if (bucket === 'unexpected') {
       const r = stamped as Result['unexpected'][number];
-      if (normDate(r.mprTxnDate || r.mprDate) === date) unexpected.push({ row: r, tag: '', rank: 0, run });
+      if ((!outlet || r.outlet === outlet) && bankBusinessDate(r.mprTxnDate || r.mprDate) === date) unexpected.push({ row: r, tag: '', rank: 0, run });
     } else if (bucket === 'amexResults') {
       const r = stamped as Result['amexResults'][number];
-      if (normDate(r.date) === date) amexUnexpected.push({ row: r, tag: '', rank: 0, run });
+      if (!outlet && bankBusinessDate(r.mprRow?.txnAt || r.mprRow?.txnDate || r.date) === date) amexUnexpected.push({ row: r, tag: '', rank: 0, run });
     }
   }
 

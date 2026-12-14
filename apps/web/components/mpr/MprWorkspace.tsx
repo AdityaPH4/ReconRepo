@@ -198,8 +198,11 @@ export function MprWorkspace({
         <div>
           <h1 className="results-title">MPR reconciliation results</h1>
           <div className="results-meta">
-            {session.meta.outlets.length > 0 && (
-              <span className="pill">🏢 {session.meta.outlets.join(', ')}</span>
+            {/* The all-outlets day view used to show only the outlets that had sales that day, e.g. "BAGT". */}
+            {session.meta.id.startsWith('day:') ? (
+              <span className="pill">🏢 All outlets</span>
+            ) : (
+              session.meta.outlets.length > 0 && <span className="pill">🏢 {session.meta.outlets.join(', ')}</span>
             )}
             <span className="pill">📅 {dateRangeLabel(session.meta.businessDates)}</span>
             <span className="pill">
@@ -334,8 +337,10 @@ export function MprWorkspace({
             <div className="alert alert-info mb-3">
               <span>ℹ</span>
               <span>
-                Bank files don&apos;t say which outlet these belong to
-                {user.role === 'admin' ? ' — pick "All outlets" to see them.' : ', so the admin team reviews them centrally.'}
+                {ambiguousSub === 'unexpected'
+                  ? 'Showing bank payments from this outlet’s own terminals. Payments from a file that names no outlet (AMEX, Pinelabs, an unknown terminal) '
+                  : 'Bank files don’t say which outlet these belong to, so they '}
+                {user.role === 'admin' ? 'are under "All outlets".' : 'are reviewed centrally by the admin team.'}
               </span>
             </div>
           )}

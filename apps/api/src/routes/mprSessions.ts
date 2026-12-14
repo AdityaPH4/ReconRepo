@@ -235,19 +235,25 @@ mprSessionsRouter.get('/gm-status', async (req, res, next) => {
       });
     }
 
-    const status: GmMprStatusDTO = { outlet, days };
+    // The outlet's still-open bank payments per day, so a day with no open sales but unmatched bank money doesn't read as done.
+    const open = await openBankCounts(dates, outlet).catch((err) => {
+      console.error('[mpr-counters] open bank counts unavailable:', err);
+      return null;
+    });
+    const openOn = new Map(open?.map((d) => [d.date, Object.values(d.counts).reduce((s, n) => s + n, 0)]));
+    const status: GmMprStatusDTO = { outlet, days: days.map((d) => (open ? { ...d, unexpected: openOn.get(d.date) ?? 0 } : d)) };
     res.json(status);
   } catch (err) {
     next(err);
   }
 });
 
-/** Bank-only rows carry no outlet, so they're only fetched for the all-outlets view. */
+/** Bank-only rows too: an outlet's view shows the Unexpected payments known to be that outlet's (see `buildDaySession`). */
 async function loadDay(date: string, outlet: string | null): Promise<MprSessionViewDTO> {
   const [data, snapshot, bohCleared, bohUpi] = await Promise.all([
-    getMprSessionStore().listDayRows([date], !outlet),
+    getMprSessionStore().listDayRows([date], true),
     getSessionStore().snapshotCountsForDay(date, outlet),
-    outlet ? Promise.resolve(new Set<string>()) : getSessionStore().bohClearedRrns(),
+    getSessionStore().bohClearedRrns(),
     getSessionStore().bohClearedUpi([date], outlet),
   ]);
   // A bank payment whose RRN a GM recorded clearing a Bill on Hold is accounted for — not Unexpected or Ambiguous.

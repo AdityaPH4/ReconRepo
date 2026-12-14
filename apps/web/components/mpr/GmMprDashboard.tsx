@@ -132,6 +132,7 @@ function GmMprOverview({
                     <th className="text-left!">Business date</th>
                     <th className="num">Reconciled</th>
                     <th className="num">Unreconciled</th>
+                    <th className="num" title="Bank payments at your outlet that match no sale">Unexpected</th>
                     <th className="num">AMEX</th>
                     <th className="num">HDFC</th>
                     <th className="num">Pinelabs</th>
@@ -146,6 +147,7 @@ function GmMprOverview({
                       <td className={`num ${d.unreconciled > 0 ? 'text-err font-semibold' : 'text-ink-3'}`}>
                         {d.unreconciled}
                       </td>
+                      <td className={`num ${(d.unexpected ?? 0) > 0 ? 'text-err font-semibold' : 'text-ink-3'}`}>{d.unexpected ?? '—'}</td>
                       {(['amex', 'hdfc', 'pinelabs', 'kotak'] as const).map((bank) => {
                         // Defensive: the API Lambda deploys separately from
                         // this (Amplify-auto-deployed) frontend — `banks` is

@@ -690,6 +690,8 @@ export interface GmMprDaySummaryDTO {
   date: string;
   reconciled: number;
   unreconciled: number;
+  /** Bank payments at this outlet nothing matched (still open), filed under their business day. Absent when it couldn't be read. */
+  unexpected?: number;
   /** HDFC consolidates every HDFC counter family (UPI/dynamic/Link/Static) into one, matching the day-drill-down's own 4-tile layout (AMEX/HDFC/Pinelabs/Kotak). */
   banks: {
     amex: GmMprBankSummaryDTO;

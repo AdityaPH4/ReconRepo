@@ -17,9 +17,18 @@ const FAMILY: Record<AdapterKey, CounterBank> = { AMEX: 'amex', KOTAK: 'kotak', 
 type BankSide = Pick<MprMatchResultDTO, 'unexpected' | 'ambiguous' | 'amexResults'>;
 type SettledSide = Pick<MprMatchResultDTO, 'settled' | 'amountMismatch' | 'upiResults' | 'amexResults'>;
 
-/** The day a bank row is counted under: its own calendar date, the same day the MPR day view files it under, so a strip cell and the day it opens agree. */
+/**
+ * The business day a bank row belongs to: its date, or the day before when its time is before 05:00 IST — the POS side's
+ * cutover (recon-core `buildWin`), so an after-midnight payment lands on the same day as its sale. A bank that gives no time
+ * (Kotak, Pinelabs, HDFC card) keeps the calendar date. The 30-day strip and the day view both use this, so they agree.
+ */
 export function bankBusinessDate(raw: string | null | undefined): string | null {
-  return readableDate(normDate(raw));
+  const day = readableDate(normDate(raw));
+  const t = day && /\s(\d{1,2}):\d{2}(?::\d{2})?\s*(AM|PM)?/i.exec(raw!);
+  if (!day || !t) return day;
+  const ampm = t[2]?.toUpperCase();
+  const hour = (+t[1]! % 12) + (ampm === 'PM' ? 12 : ampm === 'AM' ? 0 : +t[1]! >= 12 ? 12 : 0);
+  return hour < 5 ? new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : day;
 }
 
 /**
