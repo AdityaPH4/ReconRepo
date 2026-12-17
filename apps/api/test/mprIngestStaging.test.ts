@@ -573,4 +573,57 @@ describe('runMprIngest() with staging', () => {
     const settled = (await getMprSessionStore().get(second.mprSessionId!))!.result.settled;
     assert.deepEqual(settled.map((r) => [r.rrn, (r as { _matchBy?: string })._matchBy]), [['000000000245', 'Approval code']]);
   });
+
+  // 17 Dec 2026: the HDFC "+12" on 13 Dec was 11 static-QR payments — tips mostly — that GMs had already given a reason in
+  // the POS recon ("HDFC UPI — Only in Statement" → Tips). MPR never read those reasons, so 286 paid payments sat in Unexpected.
+  const tag = (rrn: string, amount: number, remark = 'Tips') => ({
+    id: `t-${rrn}`, source: 'upi_hdfc', targetKey: `ustmt-${rrn}-2026-12-13T17:30:08.000Z`, direction: 'excess', remark, amount, rrn: null,
+  });
+  const withTags = (day: SessionDTO, ...entries: ReturnType<typeof tag>[]) => Object.assign(day, { justification: { entries } }) as SessionDTO;
+  const upiRows = async (runId: string) => (await getMprSessionStore().get(runId))!.result.upiResults.map((u) => [u._match, u._matchBy, u._gmNote, u.mpr?.rrn ?? null]);
+
+  it('settles a static-QR payment the GM tagged Tips once HDFC\'s payout report shows it at that amount, even one already listed Unexpected (BLRT 13 Dec, ₹100 tip, RRN 671388770093)', async () => {
+    const s3 = new FakeS3();
+    dropHdfc(s3, 61, [{ rrn: '671388770093', amount: 100, txn: '13-DEC-2026 23:00:08' }]);
+    await submitDay(posDay('blrt-12-tip', 'BLRT', '2026-12-12', []));
+    const day = posDay('blrt-13-tip', 'BLRT', '2026-12-13', []);
+    await submitDay(day);
+    assert.equal((await run(s3)).staging.emitted, 1); // before the fix: listed Unexpected
+    assert.equal((await unexpectedOn('2026-12-13', 'BLRT')).hdfc_upi, 1);
+
+    const store = getSessionStore();
+    const current = (await store.get(day.meta.id))!;
+    await store.update(day.meta.id, withTags(current, tag('671388770093', 100)));
+    await submitDay(posDay('punt-13-tip', 'PUNT', '2026-12-13', [])); // the next run, with other work
+    const later = await run(s3);
+    assert.deepEqual(await upiRows(later.mprSessionId!), [['settled', 'GM tag', 'Received — GM: Tips', '671388770093']]);
+    assert.deepEqual(await getMprStagingStore().listAll(), []);
+    assert.equal((await unexpectedOn('2026-12-13', 'BLRT')).hdfc_upi, 0);
+  });
+
+  it('lists a tagged payment no bank report has shown as not received, then settles it when the payout arrives', async () => {
+    const s3 = new FakeS3();
+    await submitDay(posDay('blrt-08-tip', 'BLRT', '2026-12-08', []));
+    await submitDay(withTags(posDay('blrt-09-tip', 'BLRT', '2026-12-09', []), tag('134114713970', 50)));
+    const first = await run(s3);
+    assert.deepEqual(await upiRows(first.mprSessionId!), [['pending', null, 'GM said Tips — not received from bank', null]]);
+
+    dropHdfc(s3, 62, [{ rrn: '134114713970', amount: 50, txn: '09-DEC-2026 21:18:50' }]);
+    const second = await run(s3);
+    assert.deepEqual(await upiRows(second.mprSessionId!), [['settled', 'GM tag', 'Received — GM: Tips', '134114713970']]);
+  });
+
+  it('leaves a tagged payment Unexpected when the bank paid another amount, and never closes one tagged Unused New Year Cover Charge', async () => {
+    const s3 = new FakeS3();
+    dropHdfc(s3, 63, [
+      { rrn: '165714524495', amount: 500, txn: '02-DEC-2026 18:26:04' },
+      { rrn: '134093953009', amount: 2000, txn: '02-DEC-2026 14:35:13' },
+    ]);
+    await submitDay(posDay('blrt-01-tip', 'BLRT', '2026-12-01', []));
+    await submitDay(withTags(posDay('blrt-02-tip', 'BLRT', '2026-12-02', []), tag('165714524495', 400), tag('134093953009', 2000, 'Unused New Year Cover Charge')));
+    const res = await run(s3);
+    const stored = (await getMprSessionStore().get(res.mprSessionId!))!.result;
+    assert.deepEqual(stored.unexpected.map((u) => u.rrn).sort(), ['134093953009', '165714524495']);
+    assert.deepEqual(stored.upiResults, []); // the bank has shown both, so neither is "not received"
+  });
 });

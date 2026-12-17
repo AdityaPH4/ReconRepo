@@ -182,6 +182,13 @@ function spec(name: string, make: () => Promise<MprCounterStore>) {
       assert.deepEqual([day!.counts.kotak, next!.counts.kotak], [1, 0]); // r1 moved to D; r2 is resolved, so counted nowhere
     });
 
+    it('says which payments a bank report has shown, whatever state their row is in', async () => {
+      await fresh();
+      await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'], state: 'resolved' })]);
+      assert.deepEqual([...(await store.seenBankKeys(['r1', 'r2', 'r3']))].sort(), ['r1', 'r2']);
+      assert.deepEqual([...(await store.seenBankKeys([]))], []);
+    });
+
     it('tells the waiting room which reported rows are still open, resolved or settled (absent if never reported)', async () => {
       await fresh();
       await store.upsertBankRows([bankRow(), bankRow({ identity: 'KOTAK|r2', settleKeys: ['r2'] }), bankRow({ identity: 'KOTAK|r3', settleKeys: ['r3'] })]);

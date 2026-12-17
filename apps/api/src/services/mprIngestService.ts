@@ -67,6 +67,7 @@ import { config } from '../config.js';
 import { tryIngestLock } from '../storage/ingestLock.js';
 import { autoClearBohFromNoRrn } from './bohMprAutoClear.js';
 import { applyRunToCounters, recordBankRows } from './mprCounterService.js';
+import { applyGmStatementTags } from './mprGmTags.js';
 import { enrichMprMatchResult, runMprReconciliation, type MprInputFile, type MprSnapshotInput } from './mprService.js';
 import { isIgnoredTerminal } from './mailFetchLedger.js';
 import { cardCopiesOfUpi, missingDays, partitionStaged, rowsToParsedFiles, STAGED_ADAPTERS, toStagedRows, withCurrentOutlet, type PartitionContext } from './mprStaging.js';
@@ -344,8 +345,17 @@ async function ingest(s3: S3Client, clock: Date): Promise<MprIngestResult> {
     }));
 
   const outcome = runMprReconciliation(jsonInputs, mprInputs, rowsToParsedFiles(stagedRows));
+  // A GM's reason for an HDFC UPI statement payment, from any submitted day: a paid one settles, one no bank report has shown is listed open (see mprGmTags.ts).
+  const gmTags = await sessionStore.gmStatementTags();
+  const bankSeen = await getMprCounterStore()
+    .seenBankKeys(gmTags.map((t) => t.rrn))
+    .catch((err) => {
+      console.error('[mpr-ingest] bank-row lookup for GM tags failed — a tagged payment an admin resolved may be listed as not received:', err);
+      return new Set<string>();
+    });
+  const matched = applyGmStatementTags(outcome.result, stagedRows, gmTags, (rrn) => settledKeys.has(rrn) || bankSeen.has(rrn), startDate);
   // Which staged rows the match consumed, which now count as Unexpected, and which keep waiting (those are dropped from the result).
-  const partition = partitionStaged(stagedRows, outcome.result, ctx);
+  const partition = partitionStaged(stagedRows, matched, ctx);
 
   const mprSessionId = randomUUID();
   const now = clock.toISOString();

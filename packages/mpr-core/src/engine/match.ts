@@ -33,7 +33,7 @@ const UPI_DATE_WINDOW_SEC = 3600;
 const EXCESS_REMARKS = new Set(['Advance Received', 'Extra Payment Received', 'Bill on Hold Cleared', 'Tips', 'Valet Tips']);
 
 // Left over from an advance already received, so no bank credit will ever arrive for it.
-const NOT_NEW_MONEY = new Set(['Unused New Year Cover Charge', 'Unused Cover Charge' /* its name before 14 Dec 2026 */]);
+export const NOT_NEW_MONEY: ReadonlySet<string> = new Set(['Unused New Year Cover Charge', 'Unused Cover Charge' /* its name before 14 Dec 2026 */]);
 
 function isExcessJust(j: TaggedUpiJustification): boolean {
   if (NOT_NEW_MONEY.has(j.remark)) return false;

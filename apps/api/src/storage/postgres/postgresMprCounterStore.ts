@@ -213,6 +213,15 @@ export function createPostgresMprCounterStore(pool: Pool): MprCounterStore {
       return states;
     },
 
+    async seenBankKeys(keys) {
+      if (!keys.length) return new Set<string>();
+      const { rows } = await pool.query<{ k: string }>(
+        `SELECT DISTINCT k FROM recon.mpr_bank_open CROSS JOIN LATERAL unnest(settle_keys) AS k WHERE settle_keys && $1::text[] AND k = ANY($1::text[])`,
+        [keys],
+      );
+      return new Set(rows.map((r) => r.k));
+    },
+
     async markBankSettled(keys) {
       if (!keys.length) return;
       await pool.query(`UPDATE recon.mpr_bank_open SET state = 'settled', updated_at = now() WHERE state = 'open' AND settle_keys && $1::text[]`, [keys]);

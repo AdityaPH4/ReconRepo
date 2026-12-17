@@ -138,6 +138,11 @@ export function createMemoryMprCounterStore(): MprCounterStore {
       return states;
     },
 
+    async seenBankKeys(keys) {
+      const wanted = new Set(keys);
+      return new Set([...bankRows.values()].flatMap((r) => r.settleKeys.filter((k) => wanted.has(k))));
+    },
+
     async markBankSettled(keys) {
       const k = new Set(keys);
       for (const r of bankRows.values()) if (r.state === 'open' && r.settleKeys.some((x) => k.has(x))) r.state = 'settled';

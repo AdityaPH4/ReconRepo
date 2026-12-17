@@ -90,6 +90,8 @@ export interface SessionStore {
   bohClearedRrns(): Promise<Set<string>>;
   /** "Bill on Hold Cleared" payments recorded against an HDFC UPI statement row on these business dates: that submission reconciles them, so MPR lists them as settled Static UPI. */
   bohClearedUpi(dates: string[], outlet: string | null): Promise<BohClearedUpi[]>;
+  /** Reasons GMs gave HDFC UPI statement rows ("Only in Statement") in submitted sessions, other than Bill on Hold Cleared (see above). */
+  gmStatementTags(): Promise<GmStatementTag[]>;
   /**
    * What the saved POS-recon JSON of one business day holds, counted in the
    * database without loading the snapshots: settlement-ledger rows per
@@ -108,6 +110,16 @@ export interface BohClearedUpi {
   amount: number;
   /** The held bill's order number, when the submission still carries its clearance record. */
   orderNo: string | null;
+}
+
+/** A GM's reason for one HDFC UPI statement payment the POS had no bill for (justification targetKey `ustmt-<rrn>-<time>`). */
+export interface GmStatementTag {
+  sessionId: string;
+  outlet: string;
+  businessDate: string;
+  rrn: string;
+  amount: number;
+  remark: string;
 }
 
 export interface SnapshotDayCounts {
@@ -346,6 +358,8 @@ export interface MprCounterStore {
   markBankSettled(keys: string[]): Promise<void>;
   /** The recorded state of each of these bank rows (by identity); rows never reported are absent. */
   bankRowStates(identities: string[]): Promise<Map<string, BankOpenRow['state']>>;
+  /** Which of `keys` any recorded bank-side row carries, whatever its state — "has a bank report ever shown this payment?". */
+  seenBankKeys(keys: string[]): Promise<Set<string>>;
   /** Open bank-side rows per date and bank — with an outlet, only rows tied to it — leaving out rows any of `excludeKeys` accounts for. */
   openBankByDay(dates: string[], outlet: string | null, excludeKeys: string[]): Promise<Array<{ date: string; counts: Record<CounterBank, number> }>>;
 }

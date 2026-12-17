@@ -96,6 +96,19 @@ export function createMemorySessionStore(): SessionStore {
         );
     },
 
+    async gmStatementTags() {
+      return [...sessions.values()]
+        .filter((s) => s.meta.status === 'submitted' && !!s.meta.businessDate)
+        .flatMap((s) =>
+          (s.justification?.entries ?? []).flatMap((e) => {
+            const rrn = /^ustmt-(\d{12})-/.exec(e.targetKey ?? '')?.[1];
+            return rrn && e.remark !== 'Bill on Hold Cleared'
+              ? [{ sessionId: s.meta.id, outlet: s.meta.outlet, businessDate: s.meta.businessDate!, rrn, amount: e.amount, remark: e.remark }]
+              : [];
+          }),
+        );
+    },
+
     async submittedDays(since) {
       return new Set(
         [...sessions.values()]

@@ -85,6 +85,6 @@ export {
 export { parseMprFile } from './parsers/mprFile.js';
 export { parseAmexCSV } from './parsers/amexCsv.js';
 
-export { runMatch } from './engine/match.js';
+export { NOT_NEW_MONEY, runMatch } from './engine/match.js';
 export { buildExportRows, rowsToCsv } from './engine/csvExport.js';
 export { amexBankRowKeys, amexItemKey, amexSettledKeys, applyReconciledAccumulator, isAmexBankRowSettled, type ReconcileRetryOutcome } from './engine/reconcileRetry.js';

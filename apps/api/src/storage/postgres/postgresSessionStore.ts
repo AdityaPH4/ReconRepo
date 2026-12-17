@@ -9,7 +9,7 @@ import type { SessionDTO, SessionListItemDTO } from '@toit/contracts';
 import { ROUTINE_REMARKS } from '@toit/recon-core';
 import type { Pool } from 'pg';
 import { config } from '../../config.js';
-import type { BohClearedUpi, SessionQuery, SessionStore } from '../types.js';
+import type { BohClearedUpi, GmStatementTag, SessionQuery, SessionStore } from '../types.js';
 
 function toListItem(s: SessionDTO): SessionListItemDTO {
   return {
@@ -124,6 +124,18 @@ export function createPostgresSessionStore(pool: Pool): SessionStore {
          WHERE s.status = 'submitted' AND s.data->'meta'->>'businessDate' = ANY($1) AND ($2::text IS NULL OR s.data->'meta'->>'outlet' = $2)
            AND e->>'remark' = 'Bill on Hold Cleared' AND e->>'source' = 'upi_hdfc' AND e->>'rrn' ~ '^[0-9]{12}$'`,
         [dates, outlet],
+      );
+      return rows;
+    },
+
+    async gmStatementTags() {
+      // Whole-table read like bohClearedRrns: ~400 entries over every submitted session (Dec 2026).
+      const { rows } = await pool.query<GmStatementTag>(
+        `SELECT s.id AS "sessionId", s.data->'meta'->>'outlet' AS outlet, s.data->'meta'->>'businessDate' AS "businessDate",
+                substring(e->>'targetKey' from '^ustmt-([0-9]{12})-') AS rrn, (e->>'amount')::float8 AS amount, e->>'remark' AS remark
+         FROM recon.sessions s CROSS JOIN LATERAL jsonb_array_elements(s.data->'justification'->'entries') e
+         WHERE s.status = 'submitted' AND s.data->'meta'->>'businessDate' IS NOT NULL
+           AND e->>'targetKey' ~ '^ustmt-[0-9]{12}-' AND e->>'remark' <> 'Bill on Hold Cleared'`,
       );
       return rows;
     },
