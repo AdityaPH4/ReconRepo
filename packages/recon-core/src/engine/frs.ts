@@ -41,12 +41,30 @@ export function buildPRMap(prData: readonly PRRow[]): Record<string, number> {
   return prMap;
 }
 
-/** Drawer summary column → numeric total. Unparseable cells become 0. Keyed case-insensitively, same as `buildPRMap`. */
+/**
+ * A Sale Summary line name in comparable form: letter case, spaces and underscores don't count, so "Payment_Gateway"
+ * (BAGT's Sale Summary from 10 Dec 2026), "PAYMENT GATEWAY" and "PAYMENT_GATEWAY" are the same line.
+ */
+export function summaryKey(name: string): string {
+  return name.toLowerCase().replace(/[\s_]+/g, '');
+}
+
+/** One Sale Summary line's amount, its name matched by `summaryKey`; null when the line is absent or not an amount. */
+export function summaryLine(summaryData: SummaryData | null | undefined, name: string): number | null {
+  if (!summaryData) return null;
+  const want = summaryKey(name);
+  const label = Object.keys(summaryData).find((k) => summaryKey(k) === want);
+  if (label === undefined) return null;
+  const n = money(summaryData[label]);
+  return Number.isNaN(n) ? null : n;
+}
+
+/** Drawer summary column → numeric total. Unparseable cells become 0. Keyed by `summaryKey`. */
 export function buildSumMap(summaryData: SummaryData | null): Record<string, number> {
   const sumMap: Record<string, number> = {};
   if (!summaryData) return sumMap;
   for (const [k, v] of Object.entries(summaryData)) {
-    sumMap[k.toLowerCase()] = money(v) || 0;
+    sumMap[summaryKey(k)] = money(v) || 0;
   }
   return sumMap;
 }
@@ -58,7 +76,7 @@ export function frsMethodTotals(
   sumMap: Record<string, number>,
 ): { pr: number; sum: number } {
   const pr = m.prKeys.reduce((s, k) => s + (prMap[k.toLowerCase()] || 0), 0);
-  const sum = m.sumKeys.reduce((s, k) => s + (sumMap[k.toLowerCase()] || 0), 0);
+  const sum = m.sumKeys.reduce((s, k) => s + (sumMap[summaryKey(k)] || 0), 0);
   return { pr, sum };
 }
 

@@ -26,6 +26,8 @@ import {
   parseSaleSummaryDrawerSection,
   reconcile,
   routePayName,
+  summaryKey,
+  summaryLine,
 } from '../dist/index.js';
 import type { JustificationEntry, PinelabsResult } from '../dist/index.js';
 
@@ -285,5 +287,28 @@ describe('Digitory — a payment with no Auth Code', () => {
     const { rows: prData } = parsePaymentReport(PR);
     const result = reconcile({ prData, zipInside: [], digitoryRows: parseDigitoryReport(DIGITORY_CSV, WIN), outlet: 'BAGT' });
     assert.ok(!result.digitoryStmt!.onlyPOS.some((r) => r.orderNo === '11058627'));
+  });
+});
+
+// 18 Dec 2026: BAGT's Sale Summary spells the line "Payment_Gateway"; an exact "PAYMENT_GATEWAY" lookup read it as ₹0.
+describe('Sale Summary line names — letter case, spaces and underscores do not count', () => {
+  it('finds the same line however it is spelled', () => {
+    for (const label of ['PAYMENT_GATEWAY', 'Payment_Gateway', 'PAYMENT GATEWAY', ' payment  gateway ', 'PaymentGateway']) {
+      assert.equal(summaryLine({ Cash: '100.00', [label]: '52,965.00' }, 'PAYMENT_GATEWAY'), 52965, label);
+    }
+    assert.equal(summaryLine({ 'Bank_Transfer': '1,500' }, 'Bank transfer'), 1500);
+  });
+
+  it('is null when the line is absent or not an amount, and when there is no summary', () => {
+    assert.equal(summaryLine({ Cash: '100.00' }, 'PAYMENT_GATEWAY'), null);
+    assert.equal(summaryLine({ Payment_Gateway: '-' }, 'PAYMENT_GATEWAY'), null);
+    assert.equal(summaryLine(null, 'Cash'), null);
+  });
+
+  it('feeds the FRS row the same figure as the tile', () => {
+    const m = FRS_METHODS.find((x) => x.label === 'Digitory')!;
+    const sumMap = buildSumMap({ Payment_Gateway: '52,965.00' });
+    assert.equal(summaryKey('Payment_Gateway'), summaryKey('PAYMENT GATEWAY'));
+    assert.equal(frsRowAmounts(m, buildPRMap([]), sumMap, { prData: [], zipInside: [] } as never).drawerAmt, 52965);
   });
 });

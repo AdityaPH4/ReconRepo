@@ -135,6 +135,8 @@ export {
   buildPRMap,
   isDigitoryWithoutAuthCode,
   buildSumMap,
+  summaryKey,
+  summaryLine,
   frsMethodTotals,
   frsRowAmounts,
   grandTotals,

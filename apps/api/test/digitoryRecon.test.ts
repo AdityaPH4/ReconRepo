@@ -94,6 +94,16 @@ describe('runReconciliation() — Digitory', () => {
     assert.equal(out.frs.rows.find((r) => r.label === 'Digitory')!.diff, out.totals.digitory!.diff);
   });
 
+  // Regression (BAGT 11 Dec 2026): the Sale Summary said "Payment_Gateway,52,965.00"; the tile read ₹0 and showed the
+  // whole ₹51,765 of Payment Gateway sales as a shortage, while the FRS row showed the real ₹1,200.
+  it('reads the Sale Summary line however it is spelled — "Payment_Gateway", "payment gateway" — the same in tile and FRS row', async () => {
+    for (const line of ['Payment_Gateway,6.00', 'payment gateway,6.00', 'PAYMENT GATEWAY,6.00']) {
+      const out = await run({ summaryLines: [line] });
+      assert.deepEqual(out.totals.digitory, { prTotal: 7, summaryTotal: 6, diff: -1 }, line);
+      assert.equal(out.frs.rows.find((r) => r.label === 'Digitory')!.diff, -1, line);
+    }
+  });
+
   it('no Digitory sales and no PAYMENT_GATEWAY line is ₹0 against ₹0, not "No summary"', async () => {
     const out = await runReconciliation({
       pr: file([TOP, HEADER, '11058701,,26-Nov-2026 20:05:00,Ravi,,CASH,Cash,,,,,100.00,0.00,,'].join('\n'), 'Payment Report.csv'),

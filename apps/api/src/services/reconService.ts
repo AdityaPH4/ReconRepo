@@ -17,6 +17,8 @@
 import {
   buildPRMap,
   buildSumMap,
+  summaryKey,
+  summaryLine,
   buildWin,
   civilToISO,
   detectOutletFromZip,
@@ -383,7 +385,7 @@ function buildTaxesSummary(text: string): TaxesSummaryDTO | null {
   const taxes = parseSaleSummaryTaxesSection(text);
   if (!taxes) return null;
 
-  const entries = Object.entries(taxes).filter(([k]) => k.toLowerCase() !== 'total');
+  const entries = Object.entries(taxes).filter(([k]) => summaryKey(k) !== 'total');
   // CGST/SGST/VAT each ride on a free-form label, not a fixed one — real
   // exports have category suffixes like "CGST - TOBACCO (20%)" or
   // "VAT - LIQUOR (5%)", so every category sums every line whose label
@@ -392,11 +394,11 @@ function buildTaxesSummary(text: string): TaxesSummaryDTO | null {
   const sum = (prefix: string) => matches(prefix).reduce((s, [, v]) => s + money(v), 0);
 
   return {
-    netSales: sales?.['Net Sales'] !== undefined ? money(sales['Net Sales']!) : null,
+    netSales: summaryLine(sales, 'Net Sales'),
     netCgst: sum('cgst'),
     netSgst: sum('sgst'),
     vat: matches('vat').length ? sum('vat') : null,
-    total: taxes['Total'] !== undefined ? money(taxes['Total']!) : null,
+    total: summaryLine(taxes, 'Total'),
   };
 }
 
@@ -476,13 +478,7 @@ function buildTotals(
   zipInside: readonly ZipRow[],
   summaryData: SummaryData | null,
 ): PanelSummariesDTO {
-  const drawer = (key: string): number | null => {
-    if (!summaryData) return null;
-    const raw = summaryData[key];
-    if (raw === undefined) return null;
-    const n = money(raw);
-    return Number.isNaN(n) ? null : n;
-  };
+  const drawer = (key: string): number | null => summaryLine(summaryData, key);
 
   const hdfcRows = result.upi.filter((x) => /hdfc/i.test(x.paymentName));
   const kotakRows = result.upi.filter((x) => /kotak/i.test(x.paymentName));

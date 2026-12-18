@@ -9,9 +9,10 @@
  * (`report.ts`) renders from, so the two can never disagree.
  */
 
-import { isAmexAcq, isMaterial, money } from '../util/money.js';
+import { isAmexAcq, isMaterial } from '../util/money.js';
 import { OUTLET_NAMES } from '../constants.js';
 import type { PinelabsAcquirerBreakdown } from '../engine/pinelabsBreakdown.js';
+import { summaryLine } from '../engine/frs.js';
 import { advanceBalance, isAdvanceOpen } from './advances.js';
 import { onHoldThisSession } from './boh.js';
 import type { FrsRowDTOLike } from './reportTypes.js';
@@ -425,13 +426,7 @@ export function buildSnapshot(input: BuildSnapshotInput): Snapshot {
 
   const hdfcRows = result.upi.filter((x) => /hdfc/i.test(x.paymentName));
   const kotakRows = result.upi.filter((x) => /kotak/i.test(x.paymentName));
-  const drawer = (key: string): number | null => {
-    if (!input.summaryData) return null;
-    const raw = input.summaryData[key];
-    if (raw === undefined) return null;
-    const n = money(raw);
-    return Number.isNaN(n) ? null : n;
-  };
+  const drawer = (key: string): number | null => summaryLine(input.summaryData, key);
 
   const pinelabsItems = buildPinelabsItems(result.pinelabs);
   const explanations = collectExplained(
