@@ -89,7 +89,7 @@ justificationRouter.post('/entries', async (req, res, next) => {
     const session = await loadDraftSession(req);
     const body = req.body as AddJustificationEntryRequest;
     assertModuleEditable(session.meta.submittedModules ?? [], moduleForEntry(body));
-    const justification = addEntry(session.justification, body, buildAllItems(session));
+    const justification = addEntry(session.justification, body, buildAllItems(session), session.meta.outlet);
     const updated = await persist({ ...session, justification });
     res.status(201).json(updated);
   } catch (err) {

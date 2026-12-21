@@ -29,6 +29,7 @@ import {
   AMOUNT_EPSILON,
   NO_RRN_REMARKS,
   angelTreeCardsError,
+  type OutletCode,
   SUBMISSION_MODULES,
   advanceBalance,
   coverChargeUsableOn,
@@ -277,6 +278,7 @@ export function addEntry(
   state: JustificationState,
   req: AddJustificationEntryRequest,
   allItems: readonly ResolvableItem[],
+  outlet: OutletCode,
 ): JustificationState {
   // Every UPI-tab remark except `NO_RRN_REMARKS` needs a real, identifiable
   // 12-digit RRN, re-validated server-side — legacy: `addUpiEntry`
@@ -293,7 +295,7 @@ export function addEntry(
   const angel = req.remark === 'Angel Tree Card';
   if (angel) {
     if (req.direction !== 'excess') throw new JustificationError('Angel Tree Card can only justify an excess.');
-    const problem = angelTreeCardsError(req.amount, req.angelTreeCards);
+    const problem = angelTreeCardsError(req.amount, req.angelTreeCards, outlet);
     if (problem) throw new JustificationError(problem);
   }
 

@@ -8,8 +8,8 @@ import { describe, it } from 'node:test';
 import { collectExplained, emptyJustificationState, explainedTotals } from '@toit/recon-core';
 import { addEntry, applyAdvance, previewApplyAdvance, recordAdvance, removeEntry } from '../src/services/justificationService.ts';
 
-const angel = (amount: number, angelTreeCards: number | null, direction: 'excess' | 'shortage' = 'excess') =>
-  addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction, remark: 'Angel Tree Card', amount, angelTreeCards }, []);
+const angel = (amount: number, angelTreeCards: number | null, direction: 'excess' | 'shortage' = 'excess', outlet: 'BLRT' | 'BAGT' | 'PUNT' = 'BLRT') =>
+  addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction, remark: 'Angel Tree Card', amount, angelTreeCards }, [], outlet);
 
 describe('Angel Tree Card', () => {
   it('records the number of cards sold with the entry', () => {
@@ -23,19 +23,27 @@ describe('Angel Tree Card', () => {
     assert.throws(() => angel(1200, null), /How many/);
   });
 
+  // 18 Dec 2026: PUNT sells the card at ₹500; BLRT and BAGT at ₹550.
+  it('PUNT 18 Dec 2026: takes ₹500 as 1 card and ₹1,000 as 2 at PUNT, but refuses the same at BAGT', () => {
+    assert.equal(angel(500, 1, 'excess', 'PUNT').entries[0]!.angelTreeCards, 1);
+    assert.equal(angel(1000, 2, 'excess', 'PUNT').entries[0]!.angelTreeCards, 2);
+    assert.throws(() => angel(500, 1, 'excess', 'BAGT'), /550/);
+    assert.throws(() => angel(1000, 2, 'excess', 'BAGT'), /exactly 1/);
+  });
+
   it('refuses a shortage', () => {
     assert.throws(() => angel(1200, 2, 'shortage'), /excess/i);
   });
 
   it('does not keep a card count on any other remark', () => {
-    const state = addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction: 'excess', remark: 'Tips', amount: 100, angelTreeCards: 2 }, []);
+    const state = addEntry(emptyJustificationState(), { source: 'cash', targetKey: null, direction: 'excess', remark: 'Tips', amount: 100, angelTreeCards: 2 }, [], 'BLRT');
     assert.equal(state.entries[0]!.angelTreeCards ?? null, null);
   });
 });
 
 describe('Unused New Year Cover Charge', () => {
   it('is accepted on the UPI tab without an RRN', () => {
-    const state = addEntry(emptyJustificationState(), { source: 'upi', targetKey: null, direction: 'excess', remark: 'Unused New Year Cover Charge', amount: 100 }, []);
+    const state = addEntry(emptyJustificationState(), { source: 'upi', targetKey: null, direction: 'excess', remark: 'Unused New Year Cover Charge', amount: 100 }, [], 'BLRT');
     assert.equal(state.entries[0]!.remark, 'Unused New Year Cover Charge');
   });
 });

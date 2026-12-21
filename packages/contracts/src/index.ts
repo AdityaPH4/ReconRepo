@@ -477,7 +477,7 @@ export interface AddJustificationEntryRequest {
   clientName?: string | null;
   comment?: string | null;
   notes?: string | null;
-  /** "Angel Tree Card" only: cards sold, 1 to amount ÷ 500. */
+  /** "Angel Tree Card" only: cards sold, 1 to amount ÷ the outlet's card price. */
   angelTreeCards?: number | null;
 }
 

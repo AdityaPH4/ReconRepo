@@ -50,7 +50,7 @@ export function AngelTreeCardModal({ session, request, onClose, onSaved }: Modal
       }
     >
       <p className="text-body mb-3">
-        Payment: <strong>{fmt(request.amount)}</strong> — all of it goes to Angel Tree Cards (₹{ANGEL_TREE_CARD_PRICE} each).
+        Payment: <strong>{fmt(request.amount)}</strong> — all of it goes to Angel Tree Cards (₹{ANGEL_TREE_CARD_PRICE[session.meta.outlet]} each at {session.meta.outlet}).
       </p>
       {error && (
         <div className="alert alert-warn mb-3">

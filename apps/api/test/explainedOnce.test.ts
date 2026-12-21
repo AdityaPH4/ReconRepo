@@ -51,7 +51,7 @@ async function punt7Dec(): Promise<SessionDTO> {
 
 const keyOf = (s: SessionDTO, rrn: string) => buildAllItems(s).find((i) => i.rrn === rrn)!.targetKey;
 const tips = (s: SessionDTO, rrn: string, amount: number) =>
-  addEntry(s.justification, { source: 'pinelabs', targetKey: keyOf(s, rrn), direction: 'excess', remark: 'Tips', amount }, buildAllItems(s));
+  addEntry(s.justification, { source: 'pinelabs', targetKey: keyOf(s, rrn), direction: 'excess', remark: 'Tips', amount }, buildAllItems(s), s.meta.outlet);
 
 describe('PUNT 7 Dec 2026: Explained excess and Net unexplained come from one list', () => {
   it('a row saved twice (before this fix) is listed once and counted once, so the tiles add up', async () => {
@@ -104,7 +104,7 @@ describe('PUNT 7 Dec 2026: Explained excess and Net unexplained come from one li
   it('the day’s figures agree with each other — the check scripts/checkDayFigures.ts runs over every stored day', async () => {
     const s = await punt7Dec();
     for (const t of TIPS) s.justification = tips(s, t.rrn, t.amount);
-    s.justification = addEntry(s.justification, { source: 'cash', targetKey: null, direction: 'excess', remark: 'Other', amount: 500 }, buildAllItems(s));
+    s.justification = addEntry(s.justification, { source: 'cash', targetKey: null, direction: 'excess', remark: 'Other', amount: 500 }, buildAllItems(s), s.meta.outlet);
     const day = withFigures(s);
     assert.deepEqual(dayFigureProblems(day), []);
     // …and it catches a tile that disagrees with the tables, and words that contradict a ✓/✗.

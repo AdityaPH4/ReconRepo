@@ -16,23 +16,36 @@ describe('Angel Tree Card', () => {
   });
 
   // 14 Dec 2026: a card is ₹550, not ₹500 (BLRT 12–13 Dec: 1 card ₹550, 2 cards ₹1,100, 9 cards ₹4,950).
-  it('cannot justify a difference below ₹550', () => {
-    assert.equal(ANGEL_TREE_CARD_PRICE, 550);
-    assert.match(angelTreeCardsError(549, 1) ?? '', /550/);
-    assert.match(angelTreeCardsError(500, 1) ?? '', /550/);
+  it('cannot justify a difference below ₹550 at BLRT and BAGT', () => {
+    assert.equal(ANGEL_TREE_CARD_PRICE.BLRT, 550);
+    assert.equal(ANGEL_TREE_CARD_PRICE.BAGT, 550);
+    assert.match(angelTreeCardsError(549, 1, 'BLRT') ?? '', /550/);
+    assert.match(angelTreeCardsError(500, 1, 'BAGT') ?? '', /550/);
   });
 
-  it('takes the whole payment, with 1 to amount÷550 cards: ₹550 is 1 card, ₹1,100 is 1 or 2, ₹4,950 up to 9 but never 10', () => {
-    assert.equal(angelTreeCardsError(550, 1), null);
-    assert.ok(angelTreeCardsError(550, 2));
-    assert.equal(angelTreeCardsError(1100, 2), null);
-    assert.ok(angelTreeCardsError(1100, 3));
-    assert.equal(angelTreeCardsError(4950, 9), null);
-    assert.ok(angelTreeCardsError(4950, 10));
+  it('takes the whole payment, with 1 to amount÷550 cards at BLRT: ₹550 is 1 card, ₹1,100 is 1 or 2, ₹4,950 up to 9 but never 10', () => {
+    assert.equal(angelTreeCardsError(550, 1, 'BLRT'), null);
+    assert.ok(angelTreeCardsError(550, 2, 'BLRT'));
+    assert.equal(angelTreeCardsError(1100, 2, 'BLRT'), null);
+    assert.ok(angelTreeCardsError(1100, 3, 'BLRT'));
+    assert.equal(angelTreeCardsError(4950, 9, 'BLRT'), null);
+    assert.ok(angelTreeCardsError(4950, 10, 'BLRT'));
+  });
+
+  // 18 Dec 2026: PUNT sells the card at ₹500, BLRT and BAGT at ₹550 — it was ₹550 everywhere.
+  it('PUNT 18 Dec 2026: a card is ₹500 — ₹500 is 1 card, ₹1,000 is 1 or 2, ₹1,500 up to 3; below ₹500 is refused', () => {
+    assert.equal(ANGEL_TREE_CARD_PRICE.PUNT, 500);
+    assert.equal(angelTreeCardsError(500, 1, 'PUNT'), null);
+    assert.equal(angelTreeCardsError(1000, 2, 'PUNT'), null);
+    assert.equal(angelTreeCardsError(1500, 3, 'PUNT'), null);
+    assert.ok(angelTreeCardsError(1000, 3, 'PUNT'));
+    assert.match(angelTreeCardsError(499, 1, 'PUNT') ?? '', /500/);
+    // The same ₹1,000 at BLRT covers only 1 card.
+    assert.ok(angelTreeCardsError(1000, 2, 'BLRT'));
   });
 
   it('needs a whole number of at least one card', () => {
-    for (const bad of [0, -1, 1.5, null, undefined]) assert.ok(angelTreeCardsError(1200, bad), `${bad} should be refused`);
+    for (const bad of [0, -1, 1.5, null, undefined]) assert.ok(angelTreeCardsError(1200, bad, 'BLRT'), `${bad} should be refused`);
   });
 
   it('counts as routine bookkeeping', () => {

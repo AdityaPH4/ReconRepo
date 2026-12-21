@@ -59,13 +59,14 @@ export const REMARKS_SHORTAGE_WITH_TDS = [...REMARKS_SHORTAGE, 'TDS Deducted'] a
  */
 export const ROUTINE_REMARKS = ['Tips', 'Advance Received', 'Advance Applied', 'Bill on Hold Cleared', 'Angel Tree Card'] as const;
 
-/** An Angel Tree Card costs ₹550 (₹500 until 14 Dec 2026, a mistake); a guest may pay more for one, and the whole payment counts towards the card. */
-export const ANGEL_TREE_CARD_PRICE = 550;
+/** Price of one Angel Tree Card per outlet (18 Dec 2026: PUNT ₹500, BLRT and BAGT ₹550); a guest may pay more for one, and the whole payment counts towards the cards. */
+export const ANGEL_TREE_CARD_PRICE: Record<OutletCode, number> = { BLRT: 550, BAGT: 550, PUNT: 500 };
 
-/** Why an "Angel Tree Card" justification of `amount` for `cards` cards is refused, or null when it is fine: at least ₹550, and a whole number of cards from 1 to amount ÷ 550 (₹1,100 → 1 or 2, never 3). */
-export function angelTreeCardsError(amount: number, cards: number | null | undefined): string | null {
-  const max = Math.floor((amount + 0.005) / ANGEL_TREE_CARD_PRICE);
-  if (max < 1) return `An Angel Tree Card needs at least ₹${ANGEL_TREE_CARD_PRICE} — this difference is smaller.`;
+/** Why an "Angel Tree Card" justification of `amount` for `cards` cards at `outlet` is refused, or null when it is fine: at least one card's price, and a whole number of cards from 1 to amount ÷ price (₹1,100 at ₹550 → 1 or 2, never 3). */
+export function angelTreeCardsError(amount: number, cards: number | null | undefined, outlet: OutletCode): string | null {
+  const price = ANGEL_TREE_CARD_PRICE[outlet];
+  const max = Math.floor((amount + 0.005) / price);
+  if (max < 1) return `An Angel Tree Card at ${outlet} needs at least ₹${price} — this difference is smaller.`;
   if (cards == null) return 'How many Angel Tree Cards were sold?';
   if (!Number.isInteger(cards) || cards < 1 || cards > max) {
     return max === 1 ? `₹${amount} covers exactly 1 Angel Tree Card.` : `₹${amount} covers ${Array.from({ length: max }, (_, i) => i + 1).join(' or ')} Angel Tree Cards — not ${cards}.`;
