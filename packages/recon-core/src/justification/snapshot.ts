@@ -292,7 +292,8 @@ function pinelabsSettlementLedger(
     const isAmex = isAmexAcq(zip?.acquirer || '');
     rows.push({
       rrn: x.rrn,
-      authCode: x.pr?.authCode || '',
+      // A "Manual APOS" bill has no Auth Code; the terminal's approval code is what MPR files an HDFC card sale under.
+      authCode: x.pr?.authCode || zip?.approvalCode || '',
       ...(isAmex ? { cardNo: zip?.cardNo || x.pr?.cardNo || '' } : {}),
       acquirer: zip?.acquirer || '',
       mid: isAmex ? zip?.mid || null : null,
@@ -320,7 +321,7 @@ function pinelabsSettlementLedger(
     const residualRemark = groupKey ? groupResidualRemark.get(groupKey) : undefined;
     rows.push({
       rrn: x.rrn,
-      authCode: '',
+      authCode: x.approvalCode || '',
       ...(isAmexAcq(x.acquirer) ? { cardNo: x.cardNo || '' } : {}),
       acquirer: x.acquirer || '',
       mid: isAmexAcq(x.acquirer) ? x.mid || null : null,

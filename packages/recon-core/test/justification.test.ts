@@ -1305,6 +1305,51 @@ describe('buildSnapshot', () => {
     assert.equal(snapshot.advances.applications.length, 1);
     assert.equal(snapshot.advances.applications[0]!.advanceCustName, 'Priya');
   });
+
+  // Regression (PUNT 13 Dec 2026): two "Manual APOS" bills (₹1,320 + ₹4,996) paid with one ₹6,316 HDFC card swipe. The
+  // Payment Report had no Auth Code, so the ledger row had none, and MPR could not build the approval-code key the HDFC
+  // card report is filed under (694113 + 13-12-26) — the bank's ₹6,316 sat in Unexpected. The terminal had the code.
+  it('PUNT 13 Dec 2026: an HDFC card row takes the terminal approval code when the Payment Report has no Auth Code', () => {
+    const term = zip({ acquirer: 'HDFC', rrn: '000000000576', amount: 6316, approvalCode: '694113', date: '13/12/2026 05:36:02 PM' });
+    const ledgerFor = (pinelabs: PinelabsResult) =>
+      buildSnapshot({
+        outlet: 'PUNT',
+        businessDate: '2026-12-13',
+        businessWindow: '',
+        businessWindowStart: '2026-12-12T23:30:00.000Z',
+        businessWindowEnd: '2026-12-13T23:30:00.000Z',
+        submittedAt: '2026-12-14T10:00:00.000Z',
+        submittedBy: 'gm@toit.local',
+        prFileRows: 2,
+        zipRows: 1,
+        result: { pinelabs, upiHdfc: null, swiggy: [], cash: [], upi: [], bills: [], bank: [], hdfcLink: [], other: [], zipFiltered: [] } as never,
+        summaryData: null,
+        methodBreakdown: [],
+        grandDiff: 0,
+        residual: 0,
+        status: 'balanced',
+        justification: emptyJustificationState(),
+        advances: [],
+        applications: [],
+        sessionApplications: [],
+        bohOpen: [],
+        bohClearedThisSession: [],
+        pinelabsBreakdown: { rows: [], totalCount: 0, totalPinelabs: 0, totalPR: 0, totalDiff: 0, amexDupCount: 0 },
+        taxes: null,
+      }).settlementLedger;
+
+    const bills = [pr({ orderNo: '23187835', amount: 1320, authCode: '', paymentName: 'Manual APOS', rrn: '000000000576' }), pr({ orderNo: '23187834', amount: 4996, authCode: '', paymentName: 'Manual APOS', rrn: '000000000576' })];
+    const matched = ledgerFor(pinelabsResult({ reconRows: [reconRow({ rrn: '000000000576', plAmt: 6316, prAmt: 6316, orders: ['23187835', '23187834'], pr: bills[0], prRows: bills, zip: term, squaredOff: true })] as never }));
+    assert.equal(matched[0]!.authCode, '694113');
+
+    // A swipe only the terminal has (PUNT 15 Nov, ₹2,486) carries its approval code too.
+    const termOnly = ledgerFor(pinelabsResult({ onlyTerm: [zip({ acquirer: 'HDFC', rrn: '000000000247', amount: 2486, approvalCode: '932021' })] as never }));
+    assert.equal(termOnly[0]!.authCode, '932021');
+
+    // The Payment Report's own Auth Code still wins when it has one.
+    const typed = ledgerFor(pinelabsResult({ reconRows: [reconRow({ pr: pr({ authCode: '111111' }), zip: zip({ acquirer: 'HDFC', approvalCode: '222222' }) })] as never }));
+    assert.equal(typed[0]!.authCode, '111111');
+  });
 });
 
 // ── Report ────────────────────────────────────────────────────────────────
