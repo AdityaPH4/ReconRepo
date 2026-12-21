@@ -22,6 +22,7 @@ import {
   REMARKS_SHORTAGE_WITH_TDS,
   fmt,
   moduleForEntry,
+  offeredRemarks,
   SUBMISSION_MODULE_LABELS,
 } from '@toit/recon-core/display';
 import { ApiError, addJustificationEntry, removeJustificationEntry, setSquareOff } from '@/lib/api';
@@ -47,7 +48,7 @@ export function RemarkCell({ source, row }: Props) {
   const { session, lockedFor, updateSession, openModal } = useJustification();
   const [busy, setBusy] = useState(false);
   const { group } = row;
-  const remarkOptions = REMARKS_FOR[row.remarkSide];
+  const remarkOptions = offeredRemarks(REMARKS_FOR[row.remarkSide], session.meta.businessDate, row.remark ?? '');
 
   /**
    * Shared save path for both a row's own remark and a square-off group's

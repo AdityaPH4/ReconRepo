@@ -19,7 +19,7 @@ import type {
   SessionDTO,
   ToggleSquareOffRequest,
 } from '@toit/contracts';
-import { moduleForEntry } from '@toit/recon-core';
+import { UNUSED_COVER_CHARGE_REMARK, isNewYearsEve, moduleForEntry } from '@toit/recon-core';
 import { Router } from 'express';
 import { outletScope } from '../middleware/auth.js';
 import {
@@ -89,6 +89,9 @@ justificationRouter.post('/entries', async (req, res, next) => {
     const session = await loadDraftSession(req);
     const body = req.body as AddJustificationEntryRequest;
     assertModuleEditable(session.meta.submittedModules ?? [], moduleForEntry(body));
+    if (body.remark === UNUSED_COVER_CHARGE_REMARK && !isNewYearsEve(session.meta.businessDate)) {
+      throw new JustificationError('"Unused New Year Cover Charge" can only be added on the 31 Dec recon.');
+    }
     const justification = addEntry(session.justification, body, buildAllItems(session), session.meta.outlet);
     const updated = await persist({ ...session, justification });
     res.status(201).json(updated);

@@ -31,6 +31,15 @@ export const REMARKS_SHORTAGE = [
 
 export const REMARKS_ALL = [...REMARKS_EXCESS, ...REMARKS_SHORTAGE] as const;
 
+/** Picked by hand only on the 31 Dec recon (applying a cover-charge advance adds it by itself). */
+export const UNUSED_COVER_CHARGE_REMARK = 'Unused New Year Cover Charge';
+export const isNewYearsEve = (businessDate: string | null | undefined): boolean => /^\d{4}-12-31$/.test(businessDate ?? '');
+
+/** The remarks a dropdown offers on this recon: "Unused New Year Cover Charge" only on 31 Dec — or when the row already carries it, so an older entry still shows. */
+export function offeredRemarks(list: readonly string[], businessDate: string | null | undefined, current = ''): readonly string[] {
+  return list.filter((r) => r !== UNUSED_COVER_CHARGE_REMARK || isNewYearsEve(businessDate) || r === current);
+}
+
 export type RemarkExcess = (typeof REMARKS_EXCESS)[number];
 export type RemarkShortage = (typeof REMARKS_SHORTAGE)[number];
 export type Remark = (typeof REMARKS_ALL)[number] | 'Paid In' | 'Paid Out' | 'TDS Deducted';

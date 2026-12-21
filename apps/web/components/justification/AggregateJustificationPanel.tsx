@@ -26,6 +26,7 @@ import {
   SUBMISSION_MODULE_LABELS,
   fmt,
   moduleForEntry,
+  offeredRemarks,
 } from '@toit/recon-core/display';
 import { ApiError, addJustificationEntry, removeJustificationEntry } from '@/lib/api';
 import { diffClass } from '@/components/ui/table';
@@ -85,7 +86,7 @@ export function AggregateJustificationPanel({ source, title }: { source: Source;
   const diff = status.hasSummary ? status.diff : null;
   const net = status.justified;
   const remaining = diff === null ? null : status.leftover;
-  const remarks = REMARKS_BY_SOURCE[source][direction];
+  const remarks = offeredRemarks(REMARKS_BY_SOURCE[source][direction], session.meta.businessDate);
   const needsBill = source === 'cash' && CASH_BILL_REMARKS.includes(remark as never);
   const isModalRemark = MODAL_REMARKS.includes(remark as never);
   const needsRrn = source === 'upi' && remark !== '' && !NO_RRN_REMARKS.includes(remark as never);

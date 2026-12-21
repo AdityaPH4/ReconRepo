@@ -4,6 +4,7 @@ import {
   ANGEL_TREE_CARD_PRICE,
   angelTreeCardsError,
   NO_RRN_REMARKS,
+  offeredRemarks,
   REMARKS_EXCESS,
   REMARKS_SHORTAGE,
   ROUTINE_REMARKS,
@@ -62,5 +63,18 @@ describe('Unused New Year Cover Charge', () => {
 
   it('is not routine, so the day is flagged for a second look', () => {
     assert.ok(!(ROUTINE_REMARKS as readonly string[]).includes('Unused New Year Cover Charge'));
+  });
+});
+
+describe('Unused New Year Cover Charge is offered by hand only on 31 Dec', () => {
+  const cover = 'Unused New Year Cover Charge';
+  it('is left out of the dropdown on any other day, and offered on 31 Dec', () => {
+    assert.ok(!offeredRemarks(REMARKS_EXCESS, '2026-12-30').includes(cover));
+    assert.ok(!offeredRemarks(REMARKS_EXCESS, '2026-12-13').includes(cover));
+    assert.ok(offeredRemarks(REMARKS_EXCESS, '2026-12-31').includes(cover));
+    assert.equal(offeredRemarks(REMARKS_EXCESS, '2026-12-30').length, REMARKS_EXCESS.length - 1);
+  });
+  it('still shows on a row that already carries it', () => {
+    assert.ok(offeredRemarks(REMARKS_EXCESS, '2026-12-13', cover).includes(cover));
   });
 });
