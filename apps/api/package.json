@@ -24,7 +24,7 @@
     "express": "^4.21.2",
     "google-auth-library": "^11.0.2",
     "imapflow": "^2.1.2",
-    "mailparser": "^3.9.31",
+    "mailparser": "^3.15.17",
     "multer": "^1.4.5-lts.1",
     "pdfjs-dist": "^5.4.149",
     "pg": "^8.13.1",
